@@ -1355,7 +1355,8 @@ func TestUpdateStorageResizeOperationRefusedSurfaces(t *testing.T) {
 // instance this apply produced (name + created-after-apply-start + type), and
 // the post-adoption read-persist writes a tracked state row.
 func TestCreateWaitTimeoutAdopts(t *testing.T) {
-	listed := false
+	// The handler runs on one goroutine per connection, so the flag is atomic.
+	var listed atomic.Bool
 	now := time.Now().UTC().Format(time.RFC3339)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
@@ -1363,12 +1364,12 @@ func TestCreateWaitTimeoutAdopts(t *testing.T) {
 		case r.Method == http.MethodPost && p == "/v1/tenants/t-1/caches":
 			w.WriteHeader(http.StatusAccepted)
 			_ = json.NewEncoder(w).Encode(client.Operation{OperationID: "op-1"})
-		case p == "/v1/tenants/t-1/operations/op-1" && !listed:
+		case p == "/v1/tenants/t-1/operations/op-1" && !listed.Load():
 			// Running forever: the wait gives up, the classification reads the
 			// operation again (still not terminal → UNKNOWN arm → the sweep).
 			_ = json.NewEncoder(w).Encode(client.Operation{OperationID: "op-1", Status: "running"})
 		case p == "/v1/tenants/t-1/caches":
-			listed = true
+			listed.Store(true)
 			_ = json.NewEncoder(w).Encode(apiRedisInstanceList{Instances: []apiInstanceRef{
 				{ID: "redis-fresh", Name: "test-redis", Type: "redis", CreatedAt: now},
 				// A same-named VALKEY sibling must never be adopted.

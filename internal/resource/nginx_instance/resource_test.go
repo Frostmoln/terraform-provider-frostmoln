@@ -1672,7 +1672,8 @@ func TestUpdateStorageResizeOperationRefusedSurfaces(t *testing.T) {
 // the post-adoption read-persist writes a tracked state row. The /webservers
 // family lists apache AND nginx, so the type filter is load-bearing here.
 func TestCreateWaitTimeoutAdopts(t *testing.T) {
-	listed := false
+	// The handler runs on one goroutine per connection, so the flag is atomic.
+	var listed atomic.Bool
 	now := time.Now().UTC().Format(time.RFC3339)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
@@ -1680,12 +1681,12 @@ func TestCreateWaitTimeoutAdopts(t *testing.T) {
 		case r.Method == http.MethodPost && p == "/v1/tenants/t-1/webservers":
 			w.WriteHeader(http.StatusAccepted)
 			_ = json.NewEncoder(w).Encode(client.Operation{OperationID: "op-1"})
-		case p == "/v1/tenants/t-1/operations/op-1" && !listed:
+		case p == "/v1/tenants/t-1/operations/op-1" && !listed.Load():
 			// Running forever: the wait gives up, the classification reads the
 			// operation again (still not terminal → UNKNOWN arm → the sweep).
 			_ = json.NewEncoder(w).Encode(client.Operation{OperationID: "op-1", Status: "running"})
 		case p == "/v1/tenants/t-1/webservers":
-			listed = true
+			listed.Store(true)
 			_ = json.NewEncoder(w).Encode(apiWebserverInstanceList{Instances: []apiInstanceRef{
 				{ID: "nginx-fresh", Name: "test-nginx", Type: "nginx", CreatedAt: now},
 				// A same-named APACHE sibling must never be adopted.
