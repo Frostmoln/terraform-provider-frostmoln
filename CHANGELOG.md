@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.107.3] - 2026-11-30
+
+### 🐛 Bug Fixes
+
+- *(kubernetes_node_pool)* Drained removals wait 2h by default, and node_count says what a scale-down and a pool delete do (#931)
+
 ## [0.107.2] - 2026-11-30
 
 ### 🐛 Bug Fixes
