@@ -22,12 +22,13 @@ func TestGetPollDefaults(t *testing.T) {
 }
 
 // TestResolveBudgetsDefaultsPinTodaysConstants pins the timeouts block's
-// fallback: with no block configured, every verb budgets at the value this
-// resource has always hardcoded, and a test's pollTimeout injection still
-// shrinks the default (the resolveBudgets seam keeps the harness working).
+// fallback: with no block configured, create budgets 30m and update and delete
+// 2h (removals drain their nodes first, K8S-NODE-POOL-SCALE-DOWN-DRAIN-PLAN),
+// and a test's pollTimeout injection still shrinks every default (the
+// resolveBudgets seam keeps the harness working).
 func TestResolveBudgetsDefaultsPinTodaysConstants(t *testing.T) {
 	bare := (&kubernetesNodePoolResource{}).resolveBudgets(nil)
-	if want := timeouts.Uniform(30 * time.Minute); bare != want {
+	if want := (timeouts.Budgets{Create: 30 * time.Minute, Update: 2 * time.Hour, Delete: 2 * time.Hour}); bare != want {
 		t.Errorf("resolveBudgets(nil) = %+v, want %+v", bare, want)
 	}
 

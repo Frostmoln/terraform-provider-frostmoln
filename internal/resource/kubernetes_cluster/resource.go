@@ -79,10 +79,10 @@ func (r *kubernetesClusterResource) getPollInterval() time.Duration {
 	return 10 * time.Second
 }
 
-// getPollTimeout is the DEFAULT wait budget — the timeouts block's fallback
-// per verb. Create has always polled the cluster provision and the initial
-// pool against 30m; the update's scale poll and the delete's status poll
-// default to the same value so the resource keeps one number.
+// getPollTimeout is the CREATE and DELETE default wait budget (30m), and the
+// test-injection seam (pollTimeout) for every verb. The update, whose initial
+// pool scale-down drains its nodes, defaults to drainWaitTimeout instead
+// (defaultBudgets).
 func (r *kubernetesClusterResource) getPollTimeout() time.Duration {
 	if r.pollTimeout > 0 {
 		return r.pollTimeout
@@ -91,18 +91,33 @@ func (r *kubernetesClusterResource) getPollTimeout() time.Duration {
 }
 
 // resolveBudgets turns the configured timeouts block into effective budgets,
-// falling back per verb to the same value this resource has always hardcoded.
+// falling back per verb to defaultBudgets (create and delete 30m, update 2h).
 // Routing the defaults through the accessor keeps the test-injection seam
 // intact: a test that shrinks pollTimeout shrinks every wait that does not
 // carry an explicit timeouts override, exactly as before.
 func (r *kubernetesClusterResource) resolveBudgets(m *timeouts.Model) timeouts.Budgets {
-	budgets, err := m.Resolve(timeouts.Uniform(r.getPollTimeout()))
+	defaults := r.defaultBudgets()
+	budgets, err := m.Resolve(defaults)
 	if err != nil {
 		// Unreachable via HCL (the block validator rejects bad durations at
 		// plan time); degrade to the defaults rather than fail a wait.
-		return timeouts.Uniform(r.getPollTimeout())
+		return defaults
 	}
 	return budgets
+}
+
+// drainWaitTimeout is the update default: an initial_node_pool scale-down drains its nodes together,
+// honouring PodDisruptionBudgets for up to 30 minutes per node before the delete passes and the
+// volume detach, so it can take about an hour. A cluster delete does not drain.
+const drainWaitTimeout = 2 * time.Hour
+
+// defaultBudgets: create and delete keep 30m; update waits drainWaitTimeout. A test that injects
+// pollTimeout gets it uniformly, as before.
+func (r *kubernetesClusterResource) defaultBudgets() timeouts.Budgets {
+	if r.pollTimeout > 0 {
+		return timeouts.Uniform(r.pollTimeout)
+	}
+	return timeouts.Budgets{Create: r.getPollTimeout(), Update: drainWaitTimeout, Delete: r.getPollTimeout()}
 }
 
 // ModifyPlan refuses `public_ip_id` on the plan that would CREATE a cluster with
@@ -416,7 +431,10 @@ func (r *kubernetesClusterResource) Schema(_ context.Context, _ resource.SchemaR
 					},
 					"node_count": schema.Int64Attribute{
 						Description: "The number of worker nodes in the initial pool (1-100). Scaled in-place. " +
-							"Omitting it manages the pool at 1 node — an out-of-band scale will be reverted on the next apply.",
+							"Omitting it manages the pool at 1 node — an out-of-band scale will be reverted on the next apply. " +
+							"Lowering it removes the newest nodes after draining them, as on frostmoln_kubernetes_node_pool " +
+							"(PodDisruptionBudgets are honoured for up to 30 minutes), so the cluster's update wait defaults to 2h; " +
+							"a large removal can take longer, so raise `timeouts` for it.",
 						Optional: true,
 						Computed: true,
 						Default:  int64default.StaticInt64(1),

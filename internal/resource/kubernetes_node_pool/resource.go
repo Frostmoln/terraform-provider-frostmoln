@@ -146,10 +146,10 @@ func isRetryableScaleConflict(err error) bool {
 	return strings.Contains(apiErr.Message, scaleConflictMarker)
 }
 
-// getPollTimeout is the DEFAULT wait budget — the timeouts block's fallback
-// per verb. Create has always polled the pool to active against 30m; the
-// update's scale poll and the delete's status poll default to the same value
-// so the resource keeps one number.
+// getPollTimeout is the CREATE default wait budget (30m), and the test-injection
+// seam (pollTimeout) for every verb. The update's post-scale poll and the
+// delete's status poll default to drainWaitTimeout instead (defaultBudgets):
+// never use this for a wait on a drain.
 func (r *kubernetesNodePoolResource) getPollTimeout() time.Duration {
 	if r.pollTimeout > 0 {
 		return r.pollTimeout
@@ -158,18 +158,33 @@ func (r *kubernetesNodePoolResource) getPollTimeout() time.Duration {
 }
 
 // resolveBudgets turns the configured timeouts block into effective budgets,
-// falling back per verb to the same value this resource has always hardcoded.
+// falling back per verb to defaultBudgets (create 30m, update and delete 2h).
 // Routing the defaults through the accessor keeps the test-injection seam
 // intact: a test that shrinks pollTimeout shrinks every wait that does not
 // carry an explicit timeouts override, exactly as before.
 func (r *kubernetesNodePoolResource) resolveBudgets(m *timeouts.Model) timeouts.Budgets {
-	budgets, err := m.Resolve(timeouts.Uniform(r.getPollTimeout()))
+	defaults := r.defaultBudgets()
+	budgets, err := m.Resolve(defaults)
 	if err != nil {
 		// Unreachable via HCL (the block validator rejects bad durations at
 		// plan time); degrade to the defaults rather than fail a wait.
-		return timeouts.Uniform(r.getPollTimeout())
+		return defaults
 	}
 	return budgets
+}
+
+// drainWaitTimeout is the update and delete default once removals drain: a scale-down and a pool
+// delete drain their nodes together, honouring PodDisruptionBudgets for up to 30 minutes per node
+// before the delete passes and the volume detach, so a drained removal can take about an hour.
+const drainWaitTimeout = 2 * time.Hour
+
+// defaultBudgets: create keeps 30m; update (a scale-down) and delete wait drainWaitTimeout. A test
+// that injects pollTimeout gets it uniformly, as before.
+func (r *kubernetesNodePoolResource) defaultBudgets() timeouts.Budgets {
+	if r.pollTimeout > 0 {
+		return timeouts.Uniform(r.pollTimeout)
+	}
+	return timeouts.Budgets{Create: r.getPollTimeout(), Update: drainWaitTimeout, Delete: drainWaitTimeout}
 }
 
 func (r *kubernetesNodePoolResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -227,7 +242,16 @@ func (r *kubernetesNodePoolResource) Schema(_ context.Context, _ resource.Schema
 			},
 			"node_count": schema.Int64Attribute{
 				Description: "The number of worker nodes in the pool (1-100). Scaled in-place. " +
-					"Omitting it manages the pool at 1 node — an out-of-band scale will be reverted on the next apply.",
+					"Omitting it manages the pool at 1 node — an out-of-band scale will be reverted on the next apply. " +
+					"Lowering it removes the newest nodes. The removed nodes are cordoned, then drained together: " +
+					"PodDisruptionBudgets are honoured for up to 30 minutes, then the remaining pods are deleted, so without a " +
+					"PodDisruptionBudget every replica on them can go down at once. DaemonSet pods are not evicted, pods without " +
+					"a controller are not recreated, and `emptyDir` data is lost. Deleting the pool drains all of its nodes the " +
+					"same way, so their pods are rescheduled onto the cluster's other pools if they fit. Set PodDisruptionBudgets " +
+					"and keep capacity in the remaining pools to limit the disruption. A scale-down the platform refuses removes " +
+					"nothing and fails the apply, leaving the pool in `error`; apply again. A refused delete leaves the pool " +
+					"`deleting` and the destroy waits until its delete timeout; run it again. Because of the drain, the update " +
+					"and delete waits default to 2h; a large removal can take longer, so raise `timeouts` for it.",
 				Optional: true,
 				Computed: true,
 				Default:  int64default.StaticInt64(1),
@@ -292,8 +316,8 @@ func (r *kubernetesNodePoolResource) Schema(_ context.Context, _ resource.Schema
 			"taints":   nodemeta.TaintsAttribute("pool", false),
 		},
 		Blocks: map[string]schema.Block{
-			// Customer-tunable wait budgets: defaults keep the values this
-			// resource has always hardcoded (30m per verb). Every status
+			// Customer-tunable wait budgets: create defaults to 30m, update and
+			// delete to 2h (drainWaitTimeout: removals drain their nodes first). Every status
 			// poll is bounded by the matching budget — create the
 			// poll-to-active, update the post-scale poll, delete the
 			// delete-status poll — while the create's transient-409 retry
