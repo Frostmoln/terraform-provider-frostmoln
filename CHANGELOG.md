@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.107.2] - 2026-11-30
+
+### 🐛 Bug Fixes
+
+- *(deps)* Update module go.frostmoln.internal/oidc to v0.3.62 (#934)
+- *(test)* Make the create-timeout adopt tests' listed flag atomic (#936)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(deps)* Update dependency frostmoln/workflows to v0.18.1 (#932)
+- *(deps)* Update dependency frostmoln/workflows to v0.19.0 (#938)
+
 ## [0.107.1] - 2026-11-27
 
 ### 🐛 Bug Fixes
