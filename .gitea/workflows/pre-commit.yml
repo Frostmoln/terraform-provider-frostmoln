@@ -10,6 +10,6 @@ jobs:
   pre-commit:
     # Pinned to an immutable version tag, not @main (act-cache staleness,
     # ADR-0048). Renovate's gitea-tags manager bumps it.
-    uses: frostmoln/workflows/.gitea/workflows/pre-commit.yml@v0.21.0
+    uses: frostmoln/workflows/.gitea/workflows/pre-commit.yml@v0.22.0
     secrets:
       CI_GITEA_TOKEN: ${{ secrets.CI_GITEA_TOKEN }}

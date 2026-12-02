@@ -21,6 +21,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: frostmoln/workflows/.gitea/workflows/ai-review.yml@v0.21.0
+    uses: frostmoln/workflows/.gitea/workflows/ai-review.yml@v0.22.0
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
