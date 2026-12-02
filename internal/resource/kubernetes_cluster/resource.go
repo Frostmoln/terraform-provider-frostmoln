@@ -628,8 +628,11 @@ func (r *kubernetesClusterResource) Schema(_ context.Context, _ resource.SchemaR
 	resp.Schema.Attributes["tags_all"] = tftags.TagsAllAttribute()
 	resp.Schema.Attributes["maintenance_window"] = schema.SingleNestedAttribute{
 		Description: "The recurring weekly window for disruptive platform updates to this cluster (a control-plane " +
-			"update, with an API outage on a single control-plane node, and worker replacement, which restarts " +
-			"every pod without a drain). Every cluster has exactly one. Leave this unset to keep the window the " +
+			"update, with an API outage on a single control-plane node, and worker replacement). Every cluster has " +
+			"exactly one. Worker replacement replaces the nodes one at a time, each by a new node that boots first, " +
+			"and drains each old node before removing it: PodDisruptionBudgets are honoured for up to 30 minutes per " +
+			"node (less from about half an hour before the window ends), then the remaining pods are deleted. " +
+			"Pods restart on other nodes, some more than once. Leave this unset to keep the window the " +
 			"platform assigned; removing it from the configuration keeps the stored window, with no change planned. " +
 			"The platform runs these updates inside this window: worker replacement on every cluster, and the " +
 			"control-plane update on a single control-plane node (on three control-plane nodes it runs at any " +
