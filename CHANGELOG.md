@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.107.4] - 2026-12-02
+
+### 🐛 Bug Fixes
+
+- *(deps)* Update module go.frostmoln.internal/oidc to v0.3.63 (#943)
+- *(kubernetes_cluster)* Maintenance_window says worker replacement drains (#945)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(deps)* Update dependency frostmoln/workflows to v0.20.0 (#941)
+
 ## [0.107.3] - 2026-11-30
 
 ### 🐛 Bug Fixes
