@@ -19,6 +19,6 @@ on:
 
 jobs:
   release:
-    uses: frostmoln/workflows/.gitea/workflows/release.yml@v0.22.0
+    uses: frostmoln/workflows/.gitea/workflows/release.yml@v0.22.1
     secrets:
       RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
