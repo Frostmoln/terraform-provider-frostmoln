@@ -21,6 +21,17 @@ resource "frostmoln_application_gateway" "edge" {
   tags = {
     env = "prod"
   }
+
+  # When the platform may update the gateway, such as moving it onto a newer platform
+  # image (image_version). Omit the block for the default: nightly 02:00-03:00
+  # Europe/Stockholm. Removing it later keeps the stored window.
+  maintenance_window = {
+    mode           = "weekly"
+    weekday        = "sun"
+    start_time     = "03:00"
+    duration_hours = 4
+    time_zone      = "Europe/Stockholm"
+  }
 }
 
 # Bring your own address instead. It is used as-is and is NEVER released when

@@ -87,6 +87,8 @@ locals {
 - `config_status` (String) What happened to the last configuration apply: `pending`, `applying`, `applied`, `failed` or `unknown`. Distinct from `status`, which is the appliance's lifecycle.
 - `created_at` (String) The timestamp when the gateway was created.
 - `flavor_id` (String) The flavor (size) of the gateway, e.g. `agw.co1.medium`.
+- `image_version` (String) The version of the platform image the server runs. The platform moves it onto a newer image inside `maintenance_window`, so it changes outside Terraform; null while unknown.
+- `maintenance_window` (Attributes) When the platform may update this Application Gateway: `mode` (`immediate`, `nightly`, `weekly`), `weekday` (weekly only), `start_time` (`HH:MM`), `duration_hours` and `time_zone`; the keys the mode does not use are null. (see [below for nested schema](#nestedatt--maintenance_window))
 - `private_ip` (String) The appliance's address inside the VPC, null while provisioning has not yet reached the address.
 - `public_ip` (String) The gateway's public address, null while provisioning has not yet reached the address.
 - `public_ip_id` (String) The Public IP id for a bring-your-own (`selected`) gateway; the allocated address deliberately has no id here and is visible as `public_ip` only.
@@ -100,3 +102,14 @@ locals {
 - `vpc_cidr` (String) The gateway's VPC range. Backend addresses are validated against it.
 - `vpc_id` (String) The VPC the gateway lives in.
 - `waf_policy_id` (String) The WAF policy attached to the gateway, null when none is attached.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Read-Only:
+
+- `duration_hours` (Number) The window's length in hours; null on `immediate`.
+- `mode` (String) `immediate`, `nightly` or `weekly`.
+- `start_time` (String) The local start, `HH:MM`; null on `immediate`.
+- `time_zone` (String) The IANA time zone; null on `immediate`.
+- `weekday` (String) The day a weekly window opens; null otherwise.

@@ -29,6 +29,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/planmod"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/pubid"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/scopedecl"
@@ -634,6 +635,8 @@ func (r *postgresInstanceResource) Schema(_ context.Context, _ resource.SchemaRe
 		"platform only and never applied to the database server. Changing them updates the instance in place " +
 		"and does not restart or reconfigure it. A restore target (`restore_from`) is created with these tags.")
 	resp.Schema.Attributes["tags_all"] = tftags.TagsAllAttribute()
+	resp.Schema.Attributes[maintwindow.Attribute] = maintwindow.ResourceAttribute("PostgreSQL instance", "")
+	resp.Schema.Attributes["image_version"] = maintwindow.ImageVersionResourceAttribute()
 }
 
 // ModifyPlan is where the declared `extensions` set meets the LIVE platform
@@ -1064,6 +1067,7 @@ func (r *postgresInstanceResource) Create(ctx context.Context, req resource.Crea
 	}
 
 	apiReq := plan.toCreateRequest(ctx, &resp.Diagnostics)
+	apiReq.MaintenanceWindow = maintwindow.ForCreate(plan.MaintenanceWindow)
 	defaults := r.client.DefaultTags()
 	apiReq.Tags = tftags.ForCreate(ctx, defaults, plan.Tags, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
@@ -1349,6 +1353,8 @@ func (r *postgresInstanceResource) finishCreate(
 	if preservePlanned {
 		keepPlannedValues(planned, plan)
 	}
+	plan.MaintenanceWindow = maintwindow.Settle(planned.MaintenanceWindow, plan.MaintenanceWindow)
+	plan.ImageVersion = maintwindow.SettleImage(planned.ImageVersion, plan.ImageVersion)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 
 	// LAST, and against the CONFIG (O8). Everything above is already recorded,
@@ -1416,6 +1422,8 @@ const restoreFromAddedDetail = "This instance was not created by a restore, and 
 // `terraform plan -refresh=false`, which is what many pipelines run, will not
 // show it. The warning text says so.
 func keepPlannedValues(planned PostgresInstanceModel, m *PostgresInstanceModel) {
+	m.MaintenanceWindow = maintwindow.Settle(planned.MaintenanceWindow, m.MaintenanceWindow)
+	m.ImageVersion = maintwindow.SettleImage(planned.ImageVersion, m.ImageVersion)
 	if !planned.Name.IsUnknown() {
 		m.Name = planned.Name
 	}
@@ -2252,7 +2260,9 @@ func (r *postgresInstanceResource) Update(ctx context.Context, req resource.Upda
 	// call entirely when nothing PUT-able changed (e.g. a storage-only resize).
 	if updateReq := plan.toUpdateRequest(&state); updateReq.hasChanges() {
 		if _, err := r.client.Put(ctx, r.client.TenantPath("/databases/"+id), updateReq); err != nil {
-			resp.Diagnostics.AddError("Failed to update PostgreSQL instance", withRetryAfter(err))
+			if !maintwindow.AddRefusal(&resp.Diagnostics, err, "PostgreSQL instance", maintwindow.UpdateRefused) {
+				resp.Diagnostics.AddError("Failed to update PostgreSQL instance", withRetryAfter(err))
+			}
 			return
 		}
 
@@ -2303,6 +2313,7 @@ func (r *postgresInstanceResource) Update(ctx context.Context, req resource.Upda
 	// the failure and shows as drift on the next plan, not as a phantom.
 	r.readExtensionsIntoModel(ctx, id, &plan, &resp.Diagnostics)
 
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 
 	// An Update error does NOT taint, so this is a plain error: the resource

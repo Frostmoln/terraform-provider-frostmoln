@@ -20,6 +20,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/orphan"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/planmod"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/scopedecl"
@@ -358,6 +359,8 @@ func (r *redisInstanceResource) Schema(_ context.Context, _ resource.SchemaReque
 	}
 	resp.Schema.Attributes["tags"] = tftags.OfferTagsAttribute("Resource tags on the instance: your own key/value metadata for search and filtering (`?tag=key=value` in the API, `--tag` in the fm CLI), stored by the platform only and never applied to the cache server. Changing them updates the instance in place and does not restart or reconfigure it.")
 	resp.Schema.Attributes["tags_all"] = tftags.TagsAllAttribute()
+	resp.Schema.Attributes[maintwindow.Attribute] = maintwindow.ResourceAttribute("Redis instance", "")
+	resp.Schema.Attributes["image_version"] = maintwindow.ImageVersionResourceAttribute()
 }
 
 func (r *redisInstanceResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -383,6 +386,7 @@ func (r *redisInstanceResource) Create(ctx context.Context, req resource.CreateR
 	}
 
 	apiReq := plan.toCreateRequest(ctx, &resp.Diagnostics)
+	apiReq.MaintenanceWindow = maintwindow.ForCreate(plan.MaintenanceWindow)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -562,6 +566,7 @@ func (r *redisInstanceResource) Create(ctx context.Context, req resource.CreateR
 	}
 
 	plan.fromAPI(ctx, finalInst, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -745,6 +750,11 @@ func (r *redisInstanceResource) Update(ctx context.Context, req resource.UpdateR
 	// write it; that also ends an import's pending state.
 	tftags.RecordDefaults(ctx, resp.Private, defaults, &resp.Diagnostics)
 
+	// The window, in a write of its own: sent only when the plan moves it.
+	if maintwindow.Apply(ctx, r.client, tagsPath, false, plan.MaintenanceWindow, state.MaintenanceWindow, "Redis instance", &resp.Diagnostics) {
+		return
+	}
+
 	// In-place field updates (name/persistence/eviction) via PUT — skip an empty PUT when only
 	// storage/flavor changed.
 	updateReq := plan.toUpdateRequest(&state)
@@ -773,6 +783,7 @@ func (r *redisInstanceResource) Update(ctx context.Context, req resource.UpdateR
 	}
 
 	plan.fromAPI(ctx, inst, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 

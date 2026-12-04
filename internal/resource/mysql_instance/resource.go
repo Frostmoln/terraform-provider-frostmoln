@@ -18,6 +18,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/planmod"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/scopedecl"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/stateupgrade"
@@ -456,6 +457,8 @@ func (r *mysqlInstanceResource) Schema(_ context.Context, _ resource.SchemaReque
 		"platform only and never applied to the database server. Changing them updates the instance in place " +
 		"and does not restart or reconfigure it.")
 	resp.Schema.Attributes["tags_all"] = tftags.TagsAllAttribute()
+	resp.Schema.Attributes[maintwindow.Attribute] = maintwindow.ResourceAttribute("MySQL instance", "")
+	resp.Schema.Attributes["image_version"] = maintwindow.ImageVersionResourceAttribute()
 }
 
 // ModifyPlan plans tags_all: a default_tags change, or a managed key's drift,
@@ -499,6 +502,7 @@ func (r *mysqlInstanceResource) Create(ctx context.Context, req resource.CreateR
 	}
 
 	apiReq := plan.toCreateRequest(ctx, &resp.Diagnostics)
+	apiReq.MaintenanceWindow = maintwindow.ForCreate(plan.MaintenanceWindow)
 	defaults := r.client.DefaultTags()
 	apiReq.Tags = tftags.ForCreate(ctx, defaults, plan.Tags, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
@@ -654,6 +658,7 @@ func (r *mysqlInstanceResource) Create(ctx context.Context, req resource.CreateR
 	}
 
 	plan.fromAPI(ctx, finalInst, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -794,6 +799,11 @@ func (r *mysqlInstanceResource) Update(ctx context.Context, req resource.UpdateR
 	// write it; that also ends an import's pending state.
 	tftags.RecordDefaults(ctx, resp.Private, defaults, &resp.Diagnostics)
 
+	// The window, in a write of its own: sent only when the plan moves it.
+	if maintwindow.Apply(ctx, r.client, r.client.TenantPath("/databases/"+id), false, plan.MaintenanceWindow, state.MaintenanceWindow, "MySQL instance", &resp.Diagnostics) {
+		return
+	}
+
 	// In-place field updates (name, backups, parameter group) via PUT. Skip the
 	// call entirely when nothing PUT-able changed (e.g. a storage-only resize).
 	if updateReq := plan.toUpdateRequest(&state); updateReq.hasChanges() {
@@ -823,6 +833,7 @@ func (r *mysqlInstanceResource) Update(ctx context.Context, req resource.UpdateR
 	}
 
 	plan.fromAPI(ctx, inst, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 

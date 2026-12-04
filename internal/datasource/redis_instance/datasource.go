@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 )
 
@@ -47,6 +48,9 @@ type redisInstanceModel struct {
 	TLSEnabled types.Bool   `tfsdk:"tls_enabled"`
 	Hostname   types.String `tfsdk:"hostname"`
 	TLSPort    types.Int64  `tfsdk:"tls_port"`
+	// MaintenanceWindow is when the platform may update the Redis instance (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
+	ImageVersion      types.String      `tfsdk:"image_version"`
 }
 
 // apiRedisInstance is the API representation of a managed Redis instance.
@@ -72,7 +76,9 @@ type apiRedisInstance struct {
 	Hostname   string `json:"hostname,omitempty"`
 	TLSPort    int    `json:"tlsPort,omitempty"`
 	// Tags are the resource's customer resource tags ({} when untagged).
-	Tags map[string]string `json:"tags"`
+	Tags              map[string]string   `json:"tags"`
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
+	ImageVersion      string              `json:"imageVersion,omitempty"`
 }
 
 func (d *redisInstanceDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -83,6 +89,8 @@ func (d *redisInstanceDataSource) Schema(_ context.Context, _ datasource.SchemaR
 	resp.Schema = schema.Schema{
 		Description: "Look up a managed Redis instance by ID.",
 		Attributes: map[string]schema.Attribute{
+			maintwindow.Attribute: maintwindow.DataSourceAttribute("Redis instance"),
+			"image_version":       maintwindow.ImageVersionDataSourceAttribute(),
 			"id": schema.StringAttribute{
 				Description: "The unique identifier of the Redis instance.",
 				Required:    true,
@@ -236,6 +244,8 @@ func (d *redisInstanceDataSource) Read(ctx context.Context, req datasource.ReadR
 	// The platform's reserved namespace is filtered as on the resource read-back,
 	// so `tags` means the same thing on every surface.
 	state.Tags = tftags.OfferTagsValue(inst.Tags)
+	state.MaintenanceWindow = maintwindow.FromAPI(inst.MaintenanceWindow)
+	state.ImageVersion = maintwindow.ImageVersionValue(inst.ImageVersion)
 	if inst.UpdatedAt != "" {
 		state.UpdatedAt = types.StringValue(inst.UpdatedAt)
 	} else {

@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 )
 
 func TestNewDataSource(t *testing.T) {
@@ -163,25 +164,27 @@ func TestTFSDK_ReadRedisInstanceByID(t *testing.T) {
 	tfType := schemaResp.Schema.Type().TerraformType(ctx)
 
 	configVal := tftypes.NewValue(tfType, map[string]tftypes.Value{
-		"id":               tftypes.NewValue(tftypes.String, "redis-1"),
-		"name":             tftypes.NewValue(tftypes.String, nil),
-		"version":          tftypes.NewValue(tftypes.String, nil),
-		"flavor_id":        tftypes.NewValue(tftypes.String, nil),
-		"vpc_id":           tftypes.NewValue(tftypes.String, nil),
-		"subnet_id":        tftypes.NewValue(tftypes.String, nil),
-		"persistence_mode": tftypes.NewValue(tftypes.String, nil),
-		"eviction_policy":  tftypes.NewValue(tftypes.String, nil),
-		"status":           tftypes.NewValue(tftypes.String, nil),
-		"private_ip":       tftypes.NewValue(tftypes.String, nil),
-		"port":             tftypes.NewValue(tftypes.Number, nil),
-		"admin_username":   tftypes.NewValue(tftypes.String, nil),
-		"created_at":       tftypes.NewValue(tftypes.String, nil),
-		"updated_at":       tftypes.NewValue(tftypes.String, nil),
-		"tags":             tftypes.NewValue(tftypes.Map{ElementType: tftypes.String}, nil),
-		"require_tls":      tftypes.NewValue(tftypes.Bool, nil),
-		"tls_enabled":      tftypes.NewValue(tftypes.Bool, nil),
-		"hostname":         tftypes.NewValue(tftypes.String, nil),
-		"tls_port":         tftypes.NewValue(tftypes.Number, nil),
+		"id":                 tftypes.NewValue(tftypes.String, "redis-1"),
+		"name":               tftypes.NewValue(tftypes.String, nil),
+		"version":            tftypes.NewValue(tftypes.String, nil),
+		"flavor_id":          tftypes.NewValue(tftypes.String, nil),
+		"vpc_id":             tftypes.NewValue(tftypes.String, nil),
+		"subnet_id":          tftypes.NewValue(tftypes.String, nil),
+		"persistence_mode":   tftypes.NewValue(tftypes.String, nil),
+		"eviction_policy":    tftypes.NewValue(tftypes.String, nil),
+		"status":             tftypes.NewValue(tftypes.String, nil),
+		"private_ip":         tftypes.NewValue(tftypes.String, nil),
+		"port":               tftypes.NewValue(tftypes.Number, nil),
+		"admin_username":     tftypes.NewValue(tftypes.String, nil),
+		"created_at":         tftypes.NewValue(tftypes.String, nil),
+		"maintenance_window": tftypes.NewValue(maintwindow.TerraformType(), nil),
+		"image_version":      tftypes.NewValue(tftypes.String, nil),
+		"updated_at":         tftypes.NewValue(tftypes.String, nil),
+		"tags":               tftypes.NewValue(tftypes.Map{ElementType: tftypes.String}, nil),
+		"require_tls":        tftypes.NewValue(tftypes.Bool, nil),
+		"tls_enabled":        tftypes.NewValue(tftypes.Bool, nil),
+		"hostname":           tftypes.NewValue(tftypes.String, nil),
+		"tls_port":           tftypes.NewValue(tftypes.Number, nil),
 	})
 
 	readReq := datasource.ReadRequest{
@@ -242,25 +245,27 @@ func TestTFSDK_ReadRedisInstanceNotFound(t *testing.T) {
 	tfType := schemaResp.Schema.Type().TerraformType(ctx)
 
 	configVal := tftypes.NewValue(tfType, map[string]tftypes.Value{
-		"id":               tftypes.NewValue(tftypes.String, "redis-nonexistent"),
-		"name":             tftypes.NewValue(tftypes.String, nil),
-		"version":          tftypes.NewValue(tftypes.String, nil),
-		"flavor_id":        tftypes.NewValue(tftypes.String, nil),
-		"vpc_id":           tftypes.NewValue(tftypes.String, nil),
-		"subnet_id":        tftypes.NewValue(tftypes.String, nil),
-		"persistence_mode": tftypes.NewValue(tftypes.String, nil),
-		"eviction_policy":  tftypes.NewValue(tftypes.String, nil),
-		"status":           tftypes.NewValue(tftypes.String, nil),
-		"private_ip":       tftypes.NewValue(tftypes.String, nil),
-		"port":             tftypes.NewValue(tftypes.Number, nil),
-		"admin_username":   tftypes.NewValue(tftypes.String, nil),
-		"created_at":       tftypes.NewValue(tftypes.String, nil),
-		"updated_at":       tftypes.NewValue(tftypes.String, nil),
-		"tags":             tftypes.NewValue(tftypes.Map{ElementType: tftypes.String}, nil),
-		"require_tls":      tftypes.NewValue(tftypes.Bool, nil),
-		"tls_enabled":      tftypes.NewValue(tftypes.Bool, nil),
-		"hostname":         tftypes.NewValue(tftypes.String, nil),
-		"tls_port":         tftypes.NewValue(tftypes.Number, nil),
+		"id":                 tftypes.NewValue(tftypes.String, "redis-nonexistent"),
+		"name":               tftypes.NewValue(tftypes.String, nil),
+		"version":            tftypes.NewValue(tftypes.String, nil),
+		"flavor_id":          tftypes.NewValue(tftypes.String, nil),
+		"vpc_id":             tftypes.NewValue(tftypes.String, nil),
+		"subnet_id":          tftypes.NewValue(tftypes.String, nil),
+		"persistence_mode":   tftypes.NewValue(tftypes.String, nil),
+		"eviction_policy":    tftypes.NewValue(tftypes.String, nil),
+		"status":             tftypes.NewValue(tftypes.String, nil),
+		"private_ip":         tftypes.NewValue(tftypes.String, nil),
+		"port":               tftypes.NewValue(tftypes.Number, nil),
+		"admin_username":     tftypes.NewValue(tftypes.String, nil),
+		"created_at":         tftypes.NewValue(tftypes.String, nil),
+		"maintenance_window": tftypes.NewValue(maintwindow.TerraformType(), nil),
+		"image_version":      tftypes.NewValue(tftypes.String, nil),
+		"updated_at":         tftypes.NewValue(tftypes.String, nil),
+		"tags":               tftypes.NewValue(tftypes.Map{ElementType: tftypes.String}, nil),
+		"require_tls":        tftypes.NewValue(tftypes.Bool, nil),
+		"tls_enabled":        tftypes.NewValue(tftypes.Bool, nil),
+		"hostname":           tftypes.NewValue(tftypes.String, nil),
+		"tls_port":           tftypes.NewValue(tftypes.Number, nil),
 	})
 
 	readReq := datasource.ReadRequest{

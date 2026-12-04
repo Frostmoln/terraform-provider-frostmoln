@@ -66,6 +66,7 @@ data "frostmoln_load_balancer" "edge_internal" {
 
 - `created_at` (String) The timestamp when the load balancer was created.
 - `description` (String) The description of the load balancer, null when it has none.
+- `maintenance_window` (Attributes) When the platform may update this load balancer: `mode` (`immediate`, `nightly`, `weekly`), `weekday` (weekly only), `start_time` (`HH:MM`), `duration_hours` and `time_zone`; the keys the mode does not use are null. (see [below for nested schema](#nestedatt--maintenance_window))
 - `operating_status` (String) The data-plane operating status, verbatim from the wire.
 - `provisioning_status` (String) The control-plane provisioning status, verbatim from the wire.
 - `public_ip_address` (String) The public IP address attached to the load balancer, null when the load balancer is not publicly reachable.
@@ -78,3 +79,14 @@ data "frostmoln_load_balancer" "edge_internal" {
 - `updated_at` (String) The timestamp when the load balancer was last updated, null when the platform has not recorded one.
 - `vip_address` (String) The virtual IP address of the load balancer, null when the platform has not allocated one yet.
 - `vip_port_id` (String) The neutron port ID behind the VIP, null until the port exists.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Read-Only:
+
+- `duration_hours` (Number) The window's length in hours; null on `immediate`.
+- `mode` (String) `immediate`, `nightly` or `weekly`.
+- `start_time` (String) The local start, `HH:MM`; null on `immediate`.
+- `time_zone` (String) The IANA time zone; null on `immediate`.
+- `weekday` (String) The day a weekly window opens; null otherwise.

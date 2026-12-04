@@ -8,6 +8,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/planmod"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/timeouts"
@@ -109,6 +110,10 @@ type PostgresInstanceModel struct {
 	// model copy (plan -> early -> state) unchanged, which is what keeps the
 	// block stable in state across reads and refreshes.
 	Timeouts *timeouts.Model `tfsdk:"timeouts"`
+	// MaintenanceWindow is when the platform may update the PostgreSQL instance, ImageVersion the
+	// platform image it runs (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
+	ImageVersion      types.String      `tfsdk:"image_version"`
 }
 
 // apiPostgresInstance is the API representation of a managed PostgreSQL instance.
@@ -167,6 +172,10 @@ type apiPostgresInstance struct {
 	RequireTLS bool   `json:"requireTls"`
 	TLSEnabled bool   `json:"tlsEnabled"`
 	Hostname   string `json:"hostname,omitempty"`
+	// MaintenanceWindow is the stored window (all five keys); ImageVersion the platform
+	// image the server runs, empty while unknown.
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
+	ImageVersion      string              `json:"imageVersion,omitempty"`
 }
 
 // apiCreatePostgresInstanceRequest is the API request to create a managed PostgreSQL instance.
@@ -190,6 +199,9 @@ type apiCreatePostgresInstanceRequest struct {
 	// Tags is default_tags ∪ tags (tftags.ForCreate), omitted when empty; the API
 	// merges the tenant's default tags in.
 	Tags map[string]string `json:"tags,omitempty"`
+	// MaintenanceWindow is sent only when the configuration sets the block; omitted,
+	// the platform applies the default window (maintwindow.ForCreate).
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
 }
 
 // apiRestorePostgresInstanceRequest is the body for
@@ -225,12 +237,18 @@ type apiUpdatePostgresInstanceRequest struct {
 	BackupRetentionDays *int    `json:"backupRetentionDays,omitempty"`
 	ParameterGroupID    *string `json:"parameterGroupId,omitempty"`
 	PITREnabled         *bool   `json:"pitrEnabled,omitempty"`
+	// MaintenanceWindow is sent only when the plan moves it (maintwindow.ToSend). It
+	// rides this PUT rather than a write of its own so that a restore, whose request
+	// cannot carry a window, applies a configured one with the rest of its settings
+	// (applyRestoreDifferences).
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
 }
 
 // hasChanges reports whether the update request carries any field to PUT.
 func (r apiUpdatePostgresInstanceRequest) hasChanges() bool {
 	return r.Name != nil || r.BackupEnabled != nil || r.BackupSchedule != nil ||
-		r.BackupRetentionDays != nil || r.ParameterGroupID != nil || r.PITREnabled != nil
+		r.BackupRetentionDays != nil || r.ParameterGroupID != nil || r.PITREnabled != nil ||
+		r.MaintenanceWindow != nil
 }
 
 // apiResizePostgresInstanceRequest is the body for POST /databases/{id}/resize.
@@ -302,7 +320,7 @@ func (m *PostgresInstanceModel) toCreateRequest(_ context.Context, _ *diag.Diagn
 
 // toUpdateRequest converts the Terraform model to an API update request, comparing with current state.
 func (m *PostgresInstanceModel) toUpdateRequest(state *PostgresInstanceModel) apiUpdatePostgresInstanceRequest {
-	req := apiUpdatePostgresInstanceRequest{}
+	req := apiUpdatePostgresInstanceRequest{MaintenanceWindow: maintwindow.ToSend(m.MaintenanceWindow, state.MaintenanceWindow)}
 
 	// An UNKNOWN plan value is never sent, on any field below. Unknown means
 	// "whatever the platform decides", and ValueBool()/ValueInt64() of an
@@ -364,6 +382,8 @@ func (m *PostgresInstanceModel) toUpdateRequest(state *PostgresInstanceModel) ap
 
 // fromAPI populates the Terraform model from an API response.
 func (m *PostgresInstanceModel) fromAPI(ctx context.Context, inst *apiPostgresInstance, diags *diag.Diagnostics) {
+	m.MaintenanceWindow = maintwindow.FromAPI(inst.MaintenanceWindow)
+	m.ImageVersion = maintwindow.ImageVersionValue(inst.ImageVersion)
 	// Tags: `tags` keeps the keys the prior value (plan or state) names, `tags_all`
 	// every customer key the platform holds.
 	m.Tags, m.TagsAll = tftags.ReadBack(ctx, tftags.OfferCustomerTags(inst.Tags), m.Tags, diags)

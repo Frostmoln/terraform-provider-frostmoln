@@ -14,6 +14,7 @@ description: |-
   Enacted and reconciled — every configurable attribute not listed below: the platform applies it, and a refresh reads the truth back.
   Create-immutable — public_ip_id, scheme, subnet_id, type, vpc_id: the platform has no in-place migration for it — a change destroys and re-creates the load balancer.
   Observed, not enacted — public_ip_address: platform-allocated when scheme is public and the configuration names no public_ip_id. tags_all: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed.
+  Platform-invented default — maintenance window assigned at create when maintenance_window is unset (nightly, 02:00-03:00 Europe/Stockholm): keep-with-docs. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
 ---
 
 # frostmoln_load_balancer (Resource)
@@ -39,6 +40,8 @@ It changes ORDER only: nothing is created and nothing is released. It does not a
 **Create-immutable** — `public_ip_id`, `scheme`, `subnet_id`, `type`, `vpc_id`: the platform has no in-place migration for it — a change destroys and re-creates the load balancer.
 
 **Observed, not enacted** — `public_ip_address`: platform-allocated when `scheme` is `public` and the configuration names no `public_ip_id`. `tags_all`: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed.
+
+**Platform-invented default** — maintenance window assigned at create when `maintenance_window` is unset (`nightly`, 02:00-03:00 `Europe/Stockholm`): **keep-with-docs**. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
 
 ## Example Usage
 
@@ -67,6 +70,14 @@ resource "frostmoln_load_balancer" "web" {
 
   tags = {
     environment = "production"
+  }
+
+  # When the platform may update the load balancer (l7 only), such as moving it onto a newer platform
+  # image (image_version). Omit the block for the default: nightly 02:00-03:00
+  # Europe/Stockholm. Removing it later keeps the stored window.
+  maintenance_window = {
+    mode       = "nightly"
+    start_time = "01:00"
   }
 }
 
@@ -107,6 +118,7 @@ resource "frostmoln_load_balancer" "public_web" {
 ### Optional
 
 - `description` (String) A description of the load balancer.
+- `maintenance_window` (Attributes) When the platform may update this load balancer, such as replacing its server with one on a newer platform image (`image_version`). Every load balancer has exactly one window. `mode` is `immediate` (updates start as soon as they are due), `nightly` (every night from `start_time` for 1 hour) or `weekly` (on `weekday` from `start_time` for `duration_hours`, 1-12). Times are wall-clock times in `time_zone` (an IANA name, default `Europe/Stockholm`), and a window lasts its duration in elapsed time across a daylight-saving change. Leave the block unset to keep the stored window (the default, `nightly` 02:00-03:00 `Europe/Stockholm`, on a new load balancer); removing it from the configuration keeps the stored window, with no change planned. A set block names `mode` and what the mode needs: `start_time` on `nightly`; `weekday`, `start_time` and `duration_hours` on `weekly`. `time_zone` left out keeps the stored zone (`Europe/Stockholm` on a resource that has none), and a nightly `duration_hours` left out is 1; an attribute the mode does not use is null. Changing the window needs the permission to update the load balancer. The provider sends the window only when the planned value differs from the stored one. l7 only: an l4 load balancer has no window (null), and setting the block on one is refused at plan time. A new l7 load balancer is created with the default window; a configured one is set right after the create completes, in a write of its own. The load-balancer API reports no image version. (see [below for nested schema](#nestedatt--maintenance_window))
 - `public_ip_id` (String) ID of a pre-allocated, tenant-owned, unassociated public IP to attach to the VIP. Required when scheme is public; must be omitted when scheme is internal. Changing this forces a new resource.
 
 Attaching it makes this load balancer depend on the VPC's gateway, which Terraform cannot see — see the ordering note on this resource above.
@@ -127,6 +139,18 @@ Attaching it makes this load balancer depend on the VPC's gateway, which Terrafo
 - `tags_all` (Map of String) Every tag the platform holds on this resource: the provider's `default_tags`, this resource's own `tags` (which win on a shared key), and any key set outside Terraform — in the portal, by the fm CLI, or stamped by the platform. Keys set outside Terraform appear only here and are kept on every apply, never removed.
 - `updated_at` (String) The last update timestamp.
 - `vip_port_id` (String) The port ID backing the load balancer VIP.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Optional:
+
+- `duration_hours` (Number) Whole hours: exactly 1 on `nightly` (the default there), 1-12 on `weekly` (required there). Null on `immediate`.
+- `mode` (String) Required in the block. `immediate`, `nightly` or `weekly`.
+- `start_time` (String) `nightly` and `weekly`, and required there: the local start, `HH:MM`, 24-hour. Null on `immediate`.
+- `time_zone` (String) `nightly` and `weekly`: an IANA time zone such as `Europe/Stockholm` (the default). Null on `immediate`.
+- `weekday` (String) `weekly` only, and required there: the local day the window opens, one of `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. Null on the other modes.
+
 
 <a id="nestedblock--timeouts"></a>
 ### Nested Schema for `timeouts`

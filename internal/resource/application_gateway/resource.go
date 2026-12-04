@@ -2,7 +2,9 @@ package application_gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -15,6 +17,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/orphan"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/schemadoc"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/scopedecl"
@@ -265,6 +268,8 @@ func (r *gatewayResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		"apply, no `config_generation` change. The gateway's listeners, routes, pools and other children carry " +
 		"their own tags.")
 	resp.Schema.Attributes["tags_all"] = tftags.TagsAllAttribute()
+	resp.Schema.Attributes[maintwindow.Attribute] = maintwindow.ResourceAttribute("Application Gateway", "A gateway whose configuration was never applied is not updated until it has been applied once.")
+	resp.Schema.Attributes["image_version"] = maintwindow.ImageVersionResourceAttribute()
 }
 
 // ModifyPlan plans tags_all: a default_tags change, or a managed key's drift,
@@ -345,6 +350,7 @@ func (r *gatewayResource) Create(ctx context.Context, req resource.CreateRequest
 	if !plan.PublicIPID.IsNull() && !plan.PublicIPID.IsUnknown() {
 		createReq.PublicIPID = plan.PublicIPID.ValueString()
 	}
+	createReq.MaintenanceWindow = maintwindow.ForCreate(plan.MaintenanceWindow)
 	defaults := r.client.DefaultTags()
 	createReq.Tags = tftags.ForCreate(ctx, defaults, plan.Tags, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
@@ -401,6 +407,7 @@ func (r *gatewayResource) Create(ctx context.Context, req resource.CreateRequest
 	}
 	plan.fromAPI(gw)
 	plan.tagsFromAPI(ctx, gw, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -503,6 +510,12 @@ func (r *gatewayResource) Update(ctx context.Context, req resource.UpdateRequest
 		return
 	}
 	patch.Tags = tags
+	// The window, in a write of its own: sent only when the plan moves it. A window
+	// change needs no configuration apply.
+	if maintwindow.Apply(ctx, r.client, r.client.TenantPath(fmt.Sprintf("/application-gateways/%s", id)), true,
+		plan.MaintenanceWindow, state.MaintenanceWindow, "Application Gateway", &resp.Diagnostics) {
+		return
+	}
 	var gw *apiGateway
 	if patch.Name != nil || patch.Tags != nil {
 		apiResp, err := r.client.Patch(ctx,
@@ -524,6 +537,7 @@ func (r *gatewayResource) Update(ctx context.Context, req resource.UpdateRequest
 	tftags.RecordDefaults(ctx, resp.Private, defaults, &resp.Diagnostics)
 	plan.fromAPI(gw)
 	plan.tagsFromAPI(ctx, gw, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -537,8 +551,9 @@ func (r *gatewayResource) Delete(ctx context.Context, req resource.DeleteRequest
 	subject := state.ID.ValueString()
 	budgets := r.resolveBudgets(state.Timeouts)
 
-	apiResp, err := r.client.Delete(ctx,
-		r.client.TenantPath(fmt.Sprintf("/application-gateways/%s", subject)))
+	deadline := time.Now().Add(budgets.Delete)
+	apiResp, err := r.deleteWhileUpdating(ctx,
+		r.client.TenantPath(fmt.Sprintf("/application-gateways/%s", subject)), deadline)
 	if err != nil {
 		if client.IsNotFound(err) {
 			return
@@ -568,7 +583,7 @@ func (r *gatewayResource) Delete(ctx context.Context, req resource.DeleteRequest
 		orphan.AddDeleteOutcome(&resp.Diagnostics, client.OperationUnknown, "Application Gateway", subject, unwatched)
 		return
 	}
-	if _, waitErr := r.client.WaitForOperation(ctx, op.OperationID, r.getPollInterval(), budgets.Delete); waitErr != nil {
+	if _, waitErr := r.client.WaitForOperation(ctx, op.OperationID, r.getPollInterval(), max(time.Until(deadline), r.getPollInterval())); waitErr != nil {
 		orphan.AddDeleteOutcome(&resp.Diagnostics,
 			r.client.ClassifyOperationFailure(ctx, op.OperationID),
 			"Application Gateway", subject, waitErr)
@@ -602,4 +617,32 @@ func (r *gatewayResource) read(ctx context.Context, id string) (*apiGateway, err
 		return nil, err
 	}
 	return client.ParseResponse[apiGateway](apiResp)
+}
+
+// gatewayUpdatingCode is the 409 a delete gets while the platform replaces the
+// gateway's appliance in an image update (status `updating`). Nothing was started; the
+// delete is accepted once the update ends.
+const gatewayUpdatingCode = "GATEWAY_UPDATING"
+
+// deleteWhileUpdating sends the DELETE and, while the gateway answers 409
+// GATEWAY_UPDATING, retries it every poll interval until deadline (the delete timeout).
+// Every other answer, including the other 409s (another change landed; re-read and
+// retry is the practitioner's call), returns on the first attempt.
+func (r *gatewayResource) deleteWhileUpdating(ctx context.Context, path string, deadline time.Time) (*client.Response, error) {
+	for {
+		apiResp, err := r.client.Delete(ctx, path)
+		var apiErr *client.APIError
+		if err == nil || !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusConflict || apiErr.Code != gatewayUpdatingCode {
+			return apiResp, err
+		}
+		if !time.Now().Add(r.getPollInterval()).Before(deadline) {
+			return apiResp, fmt.Errorf("the gateway was still being updated to a newer platform image when the delete timeout ran out; "+
+				"apply again once its status is no longer `updating`: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(r.getPollInterval()):
+		}
+	}
 }

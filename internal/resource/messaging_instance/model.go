@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/planmod"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/timeouts"
@@ -44,6 +45,10 @@ type MessagingInstanceModel struct {
 	// Timeouts carries the customer-tunable wait budgets; a nil pointer is an
 	// absent block, which resolves to the resource's hardcoded defaults.
 	Timeouts *timeouts.Model `tfsdk:"timeouts"`
+	// MaintenanceWindow is when the platform may update the messaging instance, ImageVersion the
+	// platform image it runs (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
+	ImageVersion      types.String      `tfsdk:"image_version"`
 }
 
 // apiMessagingInstance is the API representation of a managed messaging instance.
@@ -75,6 +80,10 @@ type apiMessagingInstance struct {
 	UpdatedAt  string `json:"updatedAt,omitempty"`
 	// Tags are the instance's customer resource tags ({} when untagged).
 	Tags map[string]string `json:"tags"`
+	// MaintenanceWindow is the stored window (all five keys); ImageVersion the platform
+	// image the server runs, empty while unknown.
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
+	ImageVersion      string              `json:"imageVersion,omitempty"`
 }
 
 // apiCreateMessagingInstanceRequest is the API request to create a managed messaging instance.
@@ -92,6 +101,9 @@ type apiCreateMessagingInstanceRequest struct {
 	// RequireTLS is sent only when configured; omitted, the service defaults it to
 	// true (D1: TLS required by default on new instances).
 	RequireTLS *bool `json:"requireTls,omitempty"`
+	// MaintenanceWindow is sent only when the configuration sets the block; omitted,
+	// the platform applies the default window (maintwindow.ForCreate).
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
 }
 
 // apiUpdateMessagingInstanceRequest is the API request to update a managed
@@ -149,6 +161,8 @@ func (m *MessagingInstanceModel) toUpdateRequest(state *MessagingInstanceModel) 
 
 // fromAPI populates the Terraform model from an API response.
 func (m *MessagingInstanceModel) fromAPI(ctx context.Context, inst *apiMessagingInstance, diags *diag.Diagnostics) {
+	m.MaintenanceWindow = maintwindow.FromAPI(inst.MaintenanceWindow)
+	m.ImageVersion = maintwindow.ImageVersionValue(inst.ImageVersion)
 	// Tags: `tags` keeps the keys the prior value (plan or state) names, `tags_all`
 	// every customer key the platform holds.
 	m.Tags, m.TagsAll = tftags.ReadBack(ctx, tftags.OfferCustomerTags(inst.Tags), m.Tags, diags)

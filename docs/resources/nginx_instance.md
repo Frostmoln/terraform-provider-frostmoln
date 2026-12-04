@@ -14,7 +14,8 @@ description: |-
   Enacted and reconciled — every configurable attribute not listed below: the platform applies it, and a refresh reads the truth back.
   Create-immutable — php_enabled, php_version, subnet_id, version, vpc_id: the managed offer has no in-place migration for it — a change re-creates the instance.
   Create-immutable — require_tls: the TLS requirement (port 80 redirecting to https) is fixed at create (the platform refuses a change with require_tls_immutable); a change re-creates the instance, and an instance whose state predates the attribute is never replaced for it.
-  Observed, not enacted — hostname: platform-derived at create from name's DNS label, the VPC, tenant and organization; the only name the certificate carries, fixed for life, null on an instance built without TLS. private_ip: platform-assigned from the subnet at create. public_ip: platform-allocated and attached when public is true. security_group_id: the platform creates and owns the managed group; reads succeed but every write is refused (409 resource_in_use), permanently. tags_all: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed.
+  Observed, not enacted — hostname: platform-derived at create from name's DNS label, the VPC, tenant and organization; the only name the certificate carries, fixed for life, null on an instance built without TLS. image_version: the platform replaces the server with one on a newer platform image inside maintenance_window, without an apply. private_ip: platform-assigned from the subnet at create. public_ip: platform-allocated and attached when public is true. security_group_id: the platform creates and owns the managed group; reads succeed but every write is refused (409 resource_in_use), permanently. tags_all: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed.
+  Platform-invented default — maintenance window assigned at create when maintenance_window is unset (nightly, 02:00-03:00 Europe/Stockholm): keep-with-docs. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
   Platform-invented default — security group provisioned for the managed web server: keep-with-docs. Platform-provisioned and platform-owned; do not import it as a frostmoln_security_group — applies including destroy are refused.
 ---
 
@@ -42,7 +43,9 @@ It changes ORDER only: nothing is created and nothing is released. It does not a
 
 **Create-immutable** — `require_tls`: the TLS requirement (port 80 redirecting to https) is fixed at create (the platform refuses a change with require_tls_immutable); a change re-creates the instance, and an instance whose state predates the attribute is never replaced for it.
 
-**Observed, not enacted** — `hostname`: platform-derived at create from `name`'s DNS label, the VPC, tenant and organization; the only name the certificate carries, fixed for life, null on an instance built without TLS. `private_ip`: platform-assigned from the subnet at create. `public_ip`: platform-allocated and attached when `public` is true. `security_group_id`: the platform creates and owns the managed group; reads succeed but every write is refused (`409 resource_in_use`), permanently. `tags_all`: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed.
+**Observed, not enacted** — `hostname`: platform-derived at create from `name`'s DNS label, the VPC, tenant and organization; the only name the certificate carries, fixed for life, null on an instance built without TLS. `image_version`: the platform replaces the server with one on a newer platform image inside `maintenance_window`, without an apply. `private_ip`: platform-assigned from the subnet at create. `public_ip`: platform-allocated and attached when `public` is true. `security_group_id`: the platform creates and owns the managed group; reads succeed but every write is refused (`409 resource_in_use`), permanently. `tags_all`: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed.
+
+**Platform-invented default** — maintenance window assigned at create when `maintenance_window` is unset (`nightly`, 02:00-03:00 `Europe/Stockholm`): **keep-with-docs**. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
 
 **Platform-invented default** — security group provisioned for the managed web server: **keep-with-docs**. Platform-provisioned and platform-owned; do not import it as a `frostmoln_security_group` — applies including destroy are refused.
 
@@ -86,6 +89,14 @@ resource "frostmoln_nginx_instance" "site" {
   tags = {
     env = "prod"
   }
+
+  # When the platform may update the web server, such as moving it onto a newer platform
+  # image (image_version). Omit the block for the default: nightly 02:00-03:00
+  # Europe/Stockholm. Removing it later keeps the stored window.
+  maintenance_window = {
+    mode       = "nightly"
+    start_time = "01:00"
+  }
 }
 
 output "nginx_site_public_ip" {
@@ -114,6 +125,7 @@ output "nginx_site_internal_https" {
 ### Optional
 
 - `config` (Map of String) Type-specific configuration applied to the webserver, as key/value pairs (sent as the typeConfig object). Keys must be from the platform's curated allowlist (e.g. gzip, securityHeaders, clientMaxBodySize, spaFallback); unknown keys are rejected. Changing this reconfigures the running instance: Terraform waits for the platform to validate the new configuration and load it into the server (up to the platform's two-hour apply deadline, reached only when the instance's agent is unreachable), and the apply fails if the server rejects it. Setting it to an empty map resets the instance to its boot defaults; removing the attribute leaves the current configuration in place.
+- `maintenance_window` (Attributes) When the platform may update this Nginx instance, such as replacing its server with one on a newer platform image (`image_version`). Every Nginx instance has exactly one window. `mode` is `immediate` (updates start as soon as they are due), `nightly` (every night from `start_time` for 1 hour) or `weekly` (on `weekday` from `start_time` for `duration_hours`, 1-12). Times are wall-clock times in `time_zone` (an IANA name, default `Europe/Stockholm`), and a window lasts its duration in elapsed time across a daylight-saving change. Leave the block unset to keep the stored window (the default, `nightly` 02:00-03:00 `Europe/Stockholm`, on a new Nginx instance); removing it from the configuration keeps the stored window, with no change planned. A set block names `mode` and what the mode needs: `start_time` on `nightly`; `weekday`, `start_time` and `duration_hours` on `weekly`. `time_zone` left out keeps the stored zone (`Europe/Stockholm` on a resource that has none), and a nightly `duration_hours` left out is 1; an attribute the mode does not use is null. Changing the window needs the permission to update the Nginx instance. The provider sends the window only when the planned value differs from the stored one. (see [below for nested schema](#nestedatt--maintenance_window))
 - `php_enabled` (Boolean) Whether PHP-FPM support is enabled for the webserver. Fixed for the life of the instance — php-fpm is installed at boot, not by a live config apply, so changing this replaces the instance.
 - `php_version` (String) The PHP version to run (e.g. "8.1", "8.2", "8.3"). Only applicable when php_enabled is true; the platform selects a supported default when omitted. Fixed for the life of the instance — changing it replaces the instance.
 - `public` (Boolean) Whether the instance is publicly exposed: when true a Public IP is associated to the instance's service port so the deployed site is reachable on the public internet, and public_ip is populated. Set at create to expose immediately; toggling it afterwards runs the platform's expose (true) or unexpose (false) action.
@@ -129,6 +141,7 @@ Setting it true makes this instance depend on the VPC having a gateway, which Te
 - `created_at` (String) The timestamp when the instance was created.
 - `hostname` (String) The instance's internal DNS name (`<label>.web.<vpc-label>.<tenant-label>.<org-label>.fm.internal`, the label derived from the name at create), resolvable inside its VPC only; its TLS certificate is issued for this name alone. Fixed once assigned: a rename does not move it. Null on an instance built without TLS.
 - `id` (String) The unique identifier of the Nginx instance.
+- `image_version` (String) The version of the platform image the server runs. The platform moves it onto a newer image inside `maintenance_window`, so it changes outside Terraform; null while unknown.
 - `port` (Number) The port number the Nginx instance is listening on.
 - `private_ip` (String) The private IP address of the Nginx instance.
 - `public_ip` (String) The public IP address associated with the instance while it is exposed (empty when not public).
@@ -138,6 +151,18 @@ Setting it true makes this instance depend on the VPC having a gateway, which Te
 - `tags_all` (Map of String) Every tag the platform holds on this resource: the provider's `default_tags`, this resource's own `tags` (which win on a shared key), and any key set outside Terraform — in the portal, by the fm CLI, or stamped by the platform. Keys set outside Terraform appear only here and are kept on every apply, never removed.
 - `tenant_id` (String) The tenant ID that owns this instance.
 - `updated_at` (String) The timestamp when the instance was last updated.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Optional:
+
+- `duration_hours` (Number) Whole hours: exactly 1 on `nightly` (the default there), 1-12 on `weekly` (required there). Null on `immediate`.
+- `mode` (String) Required in the block. `immediate`, `nightly` or `weekly`.
+- `start_time` (String) `nightly` and `weekly`, and required there: the local start, `HH:MM`, 24-hour. Null on `immediate`.
+- `time_zone` (String) `nightly` and `weekly`: an IANA time zone such as `Europe/Stockholm` (the default). Null on `immediate`.
+- `weekday` (String) `weekly` only, and required there: the local day the window opens, one of `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. Null on the other modes.
+
 
 <a id="nestedblock--timeouts"></a>
 ### Nested Schema for `timeouts`

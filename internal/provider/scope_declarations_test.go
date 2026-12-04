@@ -468,7 +468,7 @@ func scopeReplacesOnChange(t *testing.T, attrPath string, a schema.Attribute) bo
 		// separately. The config value is SET to the new value here, as in
 		// every other arm, so a RequiresReplaceIf that asks "is this
 		// configured, and does it differ?" fires exactly as on a real plan.
-		objType, ok := a.GetType().(types.ObjectType)
+		objType, ok := objectTypeOf(a.GetType())
 		if !ok {
 			t.Fatalf("%s: object-level modifiers on a custom object type %T are not replayed — extend scopeReplacesOnChange", attrPath, a.GetType())
 		}
@@ -494,6 +494,19 @@ func scopeReplacesOnChange(t *testing.T, attrPath string, a schema.Attribute) bo
 		t.Fatalf("%s: unsupported attribute type %T — extend scopeReplacesOnChange", attrPath, a)
 		return false
 	}
+}
+
+// objectTypeOf is t as a plain object type: types.ObjectType itself, or a custom
+// object type built on one (maintwindow.ObjectType), whose plan modifiers the framework
+// hands plain object values.
+func objectTypeOf(t attr.Type) (types.ObjectType, bool) {
+	switch ot := t.(type) {
+	case types.ObjectType:
+		return ot, true
+	case interface{ AttributeTypes() map[string]attr.Type }:
+		return types.ObjectType{AttrTypes: ot.AttributeTypes()}, true
+	}
+	return types.ObjectType{}, false
 }
 
 // scopeObjectValue builds one fully-known object of objType, every field seeded

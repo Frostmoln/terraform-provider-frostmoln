@@ -18,6 +18,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/orphan"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/planmod"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/scopedecl"
@@ -272,6 +273,8 @@ func (r *messagingInstanceResource) Schema(_ context.Context, _ resource.SchemaR
 	}
 	resp.Schema.Attributes["tags"] = tftags.OfferTagsAttribute("Resource tags on the instance: your own key/value metadata for search and filtering (`?tag=key=value` in the API, `--tag` in the fm CLI), stored by the platform only and never applied to the broker. Changing them updates the instance in place and does not restart or reconfigure it.")
 	resp.Schema.Attributes["tags_all"] = tftags.TagsAllAttribute()
+	resp.Schema.Attributes[maintwindow.Attribute] = maintwindow.ResourceAttribute("messaging instance", "")
+	resp.Schema.Attributes["image_version"] = maintwindow.ImageVersionResourceAttribute()
 }
 
 // UpgradeState migrates prior state across the HCL-surface rename `engine` -> `type`.
@@ -319,6 +322,7 @@ func (r *messagingInstanceResource) Create(ctx context.Context, req resource.Cre
 	}
 
 	apiReq := plan.toCreateRequest(ctx, &resp.Diagnostics)
+	apiReq.MaintenanceWindow = maintwindow.ForCreate(plan.MaintenanceWindow)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -498,6 +502,7 @@ func (r *messagingInstanceResource) Create(ctx context.Context, req resource.Cre
 		return
 	}
 	plan.fromAPI(ctx, doneInst, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -641,6 +646,11 @@ func (r *messagingInstanceResource) Update(ctx context.Context, req resource.Upd
 	// write it; that also ends an import's pending state.
 	tftags.RecordDefaults(ctx, resp.Private, defaults, &resp.Diagnostics)
 
+	// The window, in a write of its own: sent only when the plan moves it.
+	if maintwindow.Apply(ctx, r.client, tagsPath, false, plan.MaintenanceWindow, state.MaintenanceWindow, "messaging instance", &resp.Diagnostics) {
+		return
+	}
+
 	// In-place field updates (name, persistence mode) via PUT. flavor_id changes
 	// are refused above, so nothing here can change size. Skip the call
 	// when nothing PUT-able changed.
@@ -690,6 +700,7 @@ func (r *messagingInstanceResource) Update(ctx context.Context, req resource.Upd
 	}
 
 	plan.fromAPI(ctx, inst, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 

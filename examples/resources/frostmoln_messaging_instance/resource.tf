@@ -18,6 +18,17 @@ resource "frostmoln_messaging_instance" "broker" {
   tags = {
     env = "prod"
   }
+
+  # When the platform may update the broker, such as moving it onto a newer platform
+  # image (image_version). Omit the block for the default: nightly 02:00-03:00
+  # Europe/Stockholm. Removing it later keeps the stored window.
+  maintenance_window = {
+    mode           = "weekly"
+    weekday        = "sun"
+    start_time     = "03:00"
+    duration_hours = 4
+    time_zone      = "Europe/Stockholm"
+  }
 }
 
 # The broker's certificate is issued for its hostname by the Frostmoln customer

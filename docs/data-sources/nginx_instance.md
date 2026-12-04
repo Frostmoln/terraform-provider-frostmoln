@@ -47,6 +47,8 @@ output "nginx_existing_tls" {
 - `created_at` (String) The timestamp when the instance was created.
 - `flavor_id` (String) The flavor ID/size of the Nginx instance.
 - `hostname` (String) The instance's internal DNS name (`<label>.web.<vpc-label>.<tenant-label>.<org-label>.fm.internal`), resolvable inside its VPC only; its TLS certificate is issued for this name. Null on an instance built without TLS.
+- `image_version` (String) The version of the platform image the server runs. The platform moves it onto a newer image inside `maintenance_window`, so it changes outside Terraform; null while unknown.
+- `maintenance_window` (Attributes) When the platform may update this Nginx instance: `mode` (`immediate`, `nightly`, `weekly`), `weekday` (weekly only), `start_time` (`HH:MM`), `duration_hours` and `time_zone`; the keys the mode does not use are null. (see [below for nested schema](#nestedatt--maintenance_window))
 - `name` (String) The name of the Nginx instance.
 - `php_enabled` (Boolean) Whether PHP support is enabled.
 - `php_version` (String) The PHP version.
@@ -66,3 +68,14 @@ output "nginx_existing_tls" {
 - `updated_at` (String) The timestamp when the instance was last updated.
 - `version` (String) The Nginx version.
 - `vpc_id` (String) The VPC ID where the instance is deployed.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Read-Only:
+
+- `duration_hours` (Number) The window's length in hours; null on `immediate`.
+- `mode` (String) `immediate`, `nightly` or `weekly`.
+- `start_time` (String) The local start, `HH:MM`; null on `immediate`.
+- `time_zone` (String) The IANA time zone; null on `immediate`.
+- `weekday` (String) The day a weekly window opens; null otherwise.

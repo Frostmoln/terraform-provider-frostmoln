@@ -8,6 +8,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
+
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 )
 
 // loadBalancerModelV0 is the schema-version-0 state model. It differs from the
@@ -89,6 +91,8 @@ func (r *loadBalancerResource) priorSchemaV0(ctx context.Context) *schema.Schema
 	delete(attrs, "type")
 	// tags_all did not exist at v0 either; the upgrader derives it.
 	delete(attrs, "tags_all")
+	// Nor did maintenance_window; the upgrader writes it null and the next read fills it.
+	delete(attrs, maintwindow.Attribute)
 
 	prior := *v1
 	prior.Attributes = attrs
@@ -196,6 +200,7 @@ func (r *loadBalancerResource) UpgradeState(ctx context.Context) map[int64]resou
 					OperatingStatus:    old.OperatingStatus,
 					CreatedAt:          old.CreatedAt,
 					UpdatedAt:          old.UpdatedAt,
+					MaintenanceWindow:  maintwindow.NullValue(),
 				})...)
 			},
 		},

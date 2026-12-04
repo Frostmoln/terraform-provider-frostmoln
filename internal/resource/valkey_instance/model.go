@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/planmod"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/timeouts"
@@ -46,6 +47,10 @@ type ValkeyInstanceModel struct {
 	// it: the pointer the practitioner configured rides through every model
 	// copy unchanged, which keeps the block stable in state across refreshes.
 	Timeouts *timeouts.Model `tfsdk:"timeouts"`
+	// MaintenanceWindow is when the platform may update the Valkey instance, ImageVersion the
+	// platform image it runs (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
+	ImageVersion      types.String      `tfsdk:"image_version"`
 }
 
 // apiValkeyInstance is the API representation of a managed Valkey instance.
@@ -76,6 +81,10 @@ type apiValkeyInstance struct {
 	TLSPort    int    `json:"tlsPort,omitempty"`
 	// Tags are the instance's customer resource tags ({} when untagged).
 	Tags map[string]string `json:"tags"`
+	// MaintenanceWindow is the stored window (all five keys); ImageVersion the platform
+	// image the server runs, empty while unknown.
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
+	ImageVersion      string              `json:"imageVersion,omitempty"`
 }
 
 // apiCreateValkeyInstanceRequest is the API request to create a managed Valkey instance.
@@ -96,6 +105,9 @@ type apiCreateValkeyInstanceRequest struct {
 	// Tags is default_tags ∪ tags (tftags.ForCreate), omitted when empty; the API
 	// merges the tenant's default tags in.
 	Tags map[string]string `json:"tags,omitempty"`
+	// MaintenanceWindow is sent only when the configuration sets the block; omitted,
+	// the platform applies the default window (maintwindow.ForCreate).
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
 }
 
 // apiUpdateValkeyInstanceRequest is the API request to update a managed Valkey instance
@@ -175,6 +187,8 @@ func (m *ValkeyInstanceModel) toUpdateRequest(state *ValkeyInstanceModel) apiUpd
 
 // fromAPI populates the Terraform model from an API response.
 func (m *ValkeyInstanceModel) fromAPI(ctx context.Context, inst *apiValkeyInstance, diags *diag.Diagnostics) {
+	m.MaintenanceWindow = maintwindow.FromAPI(inst.MaintenanceWindow)
+	m.ImageVersion = maintwindow.ImageVersionValue(inst.ImageVersion)
 	// Tags: `tags` keeps the keys the prior value (plan or state) names, `tags_all`
 	// every customer key the platform holds.
 	m.Tags, m.TagsAll = tftags.ReadBack(ctx, tftags.OfferCustomerTags(inst.Tags), m.Tags, diags)

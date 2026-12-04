@@ -30,6 +30,7 @@ var Declarations = map[string]Decl{
 			{Path: "vpc_id"},
 		},
 		Observes: []Field{
+			imageVersionObserved,
 			tagsAllObserved,
 			{Path: "private_ip", Why: "platform-assigned from the subnet at create"},
 			{Path: "public_ip", Why: "platform-allocated and attached when `public` is true"},
@@ -37,6 +38,7 @@ var Declarations = map[string]Decl{
 			{Path: "hostname", Why: "platform-derived at create from `name`'s DNS label, the VPC, tenant and organization; the only name the certificate carries, fixed for life, null on an instance built without TLS"},
 		},
 		Defaults: []PlatformDefault{
+			maintenanceWindowDefault,
 			{
 				Name:   "security group provisioned for the managed web server",
 				Policy: KeepWithDocs,
@@ -133,10 +135,12 @@ var Declarations = map[string]Decl{
 		ImmutableWhy: "the platform has no in-place migration for it — a change destroys and re-creates the gateway",
 		Immutable:    fields("flavor_id", "public_ip_id", "public_ip_mode", "subnet_id", "vpc_id"),
 		Observes: []Field{
+			imageVersionObserved,
 			tagsAllObserved,
 			{Path: "public_ip", Why: "pool-allocated by the platform when the configuration names no `public_ip_id`"},
 			{Path: "version", Why: "platform-managed: chosen by the server at create and upgraded by the platform, never by configuration"},
 		},
+		Defaults: []PlatformDefault{maintenanceWindowDefault},
 	},
 	"frostmoln_bucket": {
 		Immutable: []Field{
@@ -332,6 +336,7 @@ var Declarations = map[string]Decl{
 			tagsAllObserved,
 			{Path: "public_ip_address", Why: "platform-allocated when `scheme` is `public` and the configuration names no `public_ip_id`"},
 		},
+		Defaults: []PlatformDefault{maintenanceWindowDefault},
 	},
 	"frostmoln_messaging_instance": {
 		ImmutableWhy: "the platform has no in-place migration for it — a change re-creates the instance",
@@ -343,12 +348,14 @@ var Declarations = map[string]Decl{
 			{Path: "vpc_id"},
 		},
 		Observes: []Field{
+			imageVersionObserved,
 			tagsAllObserved,
 			{Path: "private_ip", Why: "platform-assigned from the subnet at create"},
 			{Path: "tls_enabled", Why: "whether the platform issued the instance a certificate at create; false for an instance without a certificate"},
 			{Path: "hostname", Why: "platform-derived at create from `name`'s DNS label, the VPC, tenant and organization; fixed for life (a rename does not move it), null on an instance without a certificate"},
 			{Path: "public_name", Why: "platform-derived from the DNS label at create and frozen; present only while the instance has a public IP"},
 		},
+		Defaults: []PlatformDefault{maintenanceWindowDefault},
 	},
 	"frostmoln_messaging_permission": {
 		ImmutableWhy: "a permission is identified by its instance, user and vhost; changing one is a different grant (the three regexes update in place)",
@@ -385,23 +392,27 @@ var Declarations = map[string]Decl{
 			{Path: "parameter_group_id", Why: "the platform stores the parameter group reference but its parameter-apply is an unimplemented stub — the values never reach the running server on create or on update, so any value is refused outright at plan and apply instead of recorded as intent that is not enacted"},
 		},
 		Observes: []Field{
+			imageVersionObserved,
 			tagsAllObserved,
 			{Path: "private_ip", Why: "platform-assigned from the subnet at create"},
 			{Path: "public_ip", Why: "platform-assigned where the offer exposes one"},
 			{Path: "tls_enabled", Why: "whether the instance serves a Frostmoln-issued certificate: set when the platform issues one at create, false for an instance built before TLS"},
 			{Path: "hostname", Why: "platform-derived at create from `name`'s DNS label, the VPC, tenant and organization; fixed for life (a rename does not move it), null on an instance built before TLS"},
 		},
+		Defaults: []PlatformDefault{maintenanceWindowDefault},
 	},
 	"frostmoln_mysql_read_replica": {
 		ImmutableWhy: "a replica's source, name and flavor are fixed at create — a change re-creates the replica",
 		Immutable:    fields("flavor_id", "instance_id", "name"),
 		Observes: []Field{
+			imageVersionObserved,
 			tagsAllObserved,
 			{Path: "replication_lag_bytes", Why: "the live replication position as the platform reports it — it moves continuously"},
 			{Path: "require_tls", Why: "the primary's TLS requirement, inherited at create and fixed"},
 			{Path: "tls_enabled", Why: "whether the platform issued the replica its own certificate at create; false for a replica built before TLS"},
 			{Path: "hostname", Why: "platform-derived at create from the replica's `name`, the VPC, tenant and organization; fixed for life, null on a replica built before TLS"},
 		},
+		Defaults: []PlatformDefault{maintenanceWindowDefault},
 	},
 	"frostmoln_nginx_instance": {
 		ImmutableWhy: "the managed offer has no in-place migration for it — a change re-creates the instance",
@@ -414,6 +425,7 @@ var Declarations = map[string]Decl{
 			{Path: "vpc_id"},
 		},
 		Observes: []Field{
+			imageVersionObserved,
 			tagsAllObserved,
 			{Path: "private_ip", Why: "platform-assigned from the subnet at create"},
 			{Path: "public_ip", Why: "platform-allocated and attached when `public` is true"},
@@ -421,6 +433,7 @@ var Declarations = map[string]Decl{
 			{Path: "hostname", Why: "platform-derived at create from `name`'s DNS label, the VPC, tenant and organization; the only name the certificate carries, fixed for life, null on an instance built without TLS"},
 		},
 		Defaults: []PlatformDefault{
+			maintenanceWindowDefault,
 			{
 				Name:   "security group provisioned for the managed web server",
 				Policy: KeepWithDocs,
@@ -452,6 +465,7 @@ var Declarations = map[string]Decl{
 			{Path: "restore_from.backup_id", Why: "create-time input recorded in state, not a setting the apply pushes — the restore reads it once and the platform has nothing to reconcile it against afterwards"},
 		},
 		Observes: []Field{
+			imageVersionObserved,
 			tagsAllObserved,
 			{Path: "private_ip", Why: "platform-assigned from the subnet at create"},
 			{Path: "public_ip", Why: "platform-assigned where the offer exposes one"},
@@ -462,17 +476,20 @@ var Declarations = map[string]Decl{
 			{Path: "tls_enabled", Why: "whether the instance serves a Frostmoln-issued certificate: set when the platform issues one at create, false for an instance built before TLS; for a high-availability pair the platform clears and restores it across standby rebuilds"},
 			{Path: "hostname", Why: "platform-derived at create from `name`'s DNS label, the VPC, tenant and organization; fixed for life (a rename does not move it), null on an instance built before TLS"},
 		},
+		Defaults: []PlatformDefault{maintenanceWindowDefault},
 	},
 	"frostmoln_postgres_read_replica": {
 		ImmutableWhy: "a replica's source, name and flavor are fixed at create — a change re-creates the replica",
 		Immutable:    fields("flavor_id", "instance_id", "name"),
 		Observes: []Field{
+			imageVersionObserved,
 			tagsAllObserved,
 			{Path: "replication_lag_bytes", Why: "the live replication position as the platform reports it — it moves continuously"},
 			{Path: "require_tls", Why: "the primary's TLS requirement, inherited at create and fixed"},
 			{Path: "tls_enabled", Why: "whether the platform issued the replica its own certificate at create; false for a replica built before TLS"},
 			{Path: "hostname", Why: "platform-derived at create from the replica's `name`, the VPC, tenant and organization; fixed for life, null on a replica built before TLS"},
 		},
+		Defaults: []PlatformDefault{maintenanceWindowDefault},
 	},
 	"frostmoln_public_ip": {
 		EnactsExcept: []Field{
@@ -504,6 +521,7 @@ var Declarations = map[string]Decl{
 			{Path: "persistence_mode", Why: "the value reaches the running server only in the create render and no workflow re-renders it — a change is validated, stored and echoed while the running server keeps its previous behaviour, so it is warned about at plan and refused at apply; replace the instance to change it"},
 		},
 		Observes: []Field{
+			imageVersionObserved,
 			tagsAllObserved,
 			{Path: "private_ip", Why: "platform-assigned from the subnet at create"},
 			{Path: "tls_enabled", Why: "whether the instance serves TLS on `tls_port` with a Frostmoln-issued certificate: set when the platform issues one at create, false for an instance built before TLS"},
@@ -511,6 +529,7 @@ var Declarations = map[string]Decl{
 			{Path: "tls_port", Why: "the TLS listener (6380) while the instance serves TLS, null otherwise"},
 			{Path: "port", Why: "the plaintext listener (6379), null when `require_tls` is true (the platform closes it)"},
 		},
+		Defaults: []PlatformDefault{maintenanceWindowDefault},
 	},
 	"frostmoln_s3_credential": {
 		ImmutableWhy: "a credential's update route takes its tags alone — changing what it may do re-mints it and issues a new secret",
@@ -620,6 +639,7 @@ var Declarations = map[string]Decl{
 			{Path: "persistence_mode", Why: "the value reaches the running server only in the create render and no workflow re-renders it — a change is validated, stored and echoed while the running server keeps its previous behaviour, so it is warned about at plan and refused at apply; replace the instance to change it"},
 		},
 		Observes: []Field{
+			imageVersionObserved,
 			tagsAllObserved,
 			{Path: "private_ip", Why: "platform-assigned from the subnet at create"},
 			{Path: "tls_enabled", Why: "whether the instance serves TLS on `tls_port` with a Frostmoln-issued certificate: set when the platform issues one at create, false for an instance built before TLS"},
@@ -627,6 +647,7 @@ var Declarations = map[string]Decl{
 			{Path: "tls_port", Why: "the TLS listener (6380) while the instance serves TLS, null otherwise"},
 			{Path: "port", Why: "the plaintext listener (6379), null when `require_tls` is true (the platform closes it)"},
 		},
+		Defaults: []PlatformDefault{maintenanceWindowDefault},
 	},
 	"frostmoln_volume": {
 		ImmutableWhy: "the platform has no in-place migration for it — re-typing, re-zoning or re-encrypting a volume means a new volume",
@@ -712,6 +733,21 @@ func fields(paths ...string) []Field {
 // tagsAllObserved is the Observes label every taggable resource carries:
 // tags_all is where keys set outside the configuration land, and they are kept
 // rather than fought (internal/tftags).
+// imageVersionObserved labels a managed offer's image_version: the platform moves it
+// inside the resource's maintenance window (MANAGED-OFFER-IMAGE-UPDATE-PLAN).
+var imageVersionObserved = Field{
+	Path: "image_version",
+	Why:  "the platform replaces the server with one on a newer platform image inside `maintenance_window`, without an apply",
+}
+
+// maintenanceWindowDefault is the policy on the window a managed offer gets when
+// `maintenance_window` is unset.
+var maintenanceWindowDefault = PlatformDefault{
+	Name:   "maintenance window assigned at create when `maintenance_window` is unset (`nightly`, 02:00-03:00 `Europe/Stockholm`)",
+	Policy: KeepWithDocs,
+	Why:    "Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another",
+}
+
 var tagsAllObserved = Field{
 	Path: "tags_all",
 	Why: "keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only " +

@@ -22,6 +22,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/orphan"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/planmod"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/schemadoc"
@@ -725,6 +726,8 @@ func (r *nginxInstanceResource) Schema(_ context.Context, _ resource.SchemaReque
 	}
 	resp.Schema.Attributes["tags"] = tftags.OfferTagsAttribute("Resource tags on the instance: your own key/value metadata for search and filtering (`?tag=key=value` in the API, `--tag` in the fm CLI), stored by the platform only and never applied to the web server. Changing them updates the instance in place and does not restart or reconfigure it.")
 	resp.Schema.Attributes["tags_all"] = tftags.TagsAllAttribute()
+	resp.Schema.Attributes[maintwindow.Attribute] = maintwindow.ResourceAttribute("Nginx instance", "")
+	resp.Schema.Attributes["image_version"] = maintwindow.ImageVersionResourceAttribute()
 }
 
 func (r *nginxInstanceResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -761,6 +764,7 @@ func (r *nginxInstanceResource) Create(ctx context.Context, req resource.CreateR
 	requestedPublic := !plan.Public.IsNull() && !plan.Public.IsUnknown() && plan.Public.ValueBool()
 
 	apiReq := plan.toCreateRequest(ctx, &resp.Diagnostics)
+	apiReq.MaintenanceWindow = maintwindow.ForCreate(plan.MaintenanceWindow)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -950,6 +954,7 @@ func (r *nginxInstanceResource) Create(ctx context.Context, req resource.CreateR
 	}
 
 	plan.fromAPI(ctx, finalInst, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -1142,6 +1147,11 @@ func (r *nginxInstanceResource) Update(ctx context.Context, req resource.UpdateR
 	// write it; that also ends an import's pending state.
 	tftags.RecordDefaults(ctx, resp.Private, defaults, &resp.Diagnostics)
 
+	// The window, in a write of its own: sent only when the plan moves it.
+	if maintwindow.Apply(ctx, r.client, tagsPath, false, plan.MaintenanceWindow, state.MaintenanceWindow, "Nginx instance", &resp.Diagnostics) {
+		return
+	}
+
 	// In-place field updates (name) via PUT. Skip the call entirely when nothing
 	// PUT-able changed (e.g. a storage-only resize). Type config is NOT part of this
 	// PUT — see the config apply below.
@@ -1203,6 +1213,7 @@ func (r *nginxInstanceResource) Update(ctx context.Context, req resource.UpdateR
 	}
 
 	plan.fromAPI(ctx, inst, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 

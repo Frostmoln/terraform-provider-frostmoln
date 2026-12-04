@@ -37,6 +37,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/planmod"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/pubid"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
@@ -97,6 +98,9 @@ type postgresInstanceModel struct {
 	RequireTLS types.Bool   `tfsdk:"require_tls"`
 	TLSEnabled types.Bool   `tfsdk:"tls_enabled"`
 	Hostname   types.String `tfsdk:"hostname"`
+	// MaintenanceWindow is when the platform may update the PostgreSQL instance (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
+	ImageVersion      types.String      `tfsdk:"image_version"`
 }
 
 // apiDatabaseInstance is the API representation of one database instance —
@@ -142,9 +146,11 @@ type apiDatabaseInstance struct {
 	EarliestRestorableTime  string `json:"earliestRestorableTime,omitempty"`
 	LatestRestorableTime    string `json:"latestRestorableTime,omitempty"`
 	// TLS (Phase 4b): absent (an older service, an instance built before TLS) reads false.
-	RequireTLS bool   `json:"requireTls"`
-	TLSEnabled bool   `json:"tlsEnabled"`
-	Hostname   string `json:"hostname,omitempty"`
+	RequireTLS        bool                `json:"requireTls"`
+	TLSEnabled        bool                `json:"tlsEnabled"`
+	Hostname          string              `json:"hostname,omitempty"`
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
+	ImageVersion      string              `json:"imageVersion,omitempty"`
 }
 
 type apiDatabaseInstanceList struct {
@@ -174,6 +180,8 @@ func (d *postgresInstanceDataSource) Schema(_ context.Context, _ datasource.Sche
 			"attribute: the platform serves the instance's address as `private_ip`/`public_ip` " +
 			"plus `port`, which is the wire shape every client composes from.",
 		Attributes: map[string]schema.Attribute{
+			maintwindow.Attribute: maintwindow.DataSourceAttribute("PostgreSQL instance"),
+			"image_version":       maintwindow.ImageVersionDataSourceAttribute(),
 			"id": schema.StringAttribute{
 				Description: "The unique identifier of the PostgreSQL instance. Exactly one of " +
 					"id or name must be specified.",
@@ -640,6 +648,8 @@ func setInstanceState(state *postgresInstanceModel, inst *apiDatabaseInstance) {
 	// The platform's reserved namespace is filtered as on the resource read-back,
 	// so `tags` means the same thing on every surface.
 	state.Tags = tftags.OfferTagsValue(inst.Tags)
+	state.MaintenanceWindow = maintwindow.FromAPI(inst.MaintenanceWindow)
+	state.ImageVersion = maintwindow.ImageVersionValue(inst.ImageVersion)
 	state.UpdatedAt = stringFromWire(inst.UpdatedAt)
 	state.TenantID = stringFromWire(inst.TenantID)
 	state.PITREnabled = boolFromWire(inst.PITREnabled)

@@ -249,6 +249,7 @@ func lbStateValue(t *testing.T, schemaResp resource.SchemaResponse, ctx context.
 		"created_at":          tftypes.NewValue(tftypes.String, "2025-01-01T00:00:00Z"),
 		"updated_at":          tftypes.NewValue(tftypes.String, nil),
 		"timeouts":            tftypes.NewValue(tfType.(tftypes.Object).AttributeTypes["timeouts"], nil),
+		"maintenance_window":  tftypes.NewValue(tfType.(tftypes.Object).AttributeTypes["maintenance_window"], nil),
 	})
 }
 
@@ -377,6 +378,7 @@ func TestLoadBalancerUpdate(t *testing.T) {
 		"created_at":          tftypes.NewValue(tftypes.String, "2025-01-01T00:00:00Z"),
 		"updated_at":          tftypes.NewValue(tftypes.String, nil),
 		"timeouts":            tftypes.NewValue(tfType.(tftypes.Object).AttributeTypes["timeouts"], nil),
+		"maintenance_window":  tftypes.NewValue(tfType.(tftypes.Object).AttributeTypes["maintenance_window"], nil),
 	})
 
 	updateReq := resource.UpdateRequest{

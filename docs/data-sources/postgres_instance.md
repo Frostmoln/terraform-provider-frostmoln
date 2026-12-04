@@ -88,7 +88,9 @@ output "billing_tls" {
 - `ha_enabled` (Boolean) Whether high availability is enabled.
 - `ha_status` (String) The high-availability status, null when HA is not enabled.
 - `hostname` (String) The instance's internal DNS name (`<label>.db.<vpc-label>.<tenant-label>.<org-label>.fm.internal`), resolvable inside its VPC; its TLS certificate is issued for this name. Fixed once assigned. Null on an instance built before TLS.
+- `image_version` (String) The version of the platform image the server runs. The platform moves it onto a newer image inside `maintenance_window`, so it changes outside Terraform; null while unknown.
 - `latest_restorable_time` (String) The latest instant the instance can be restored to (RFC 3339, UTC), null when it has no restorable window right now. It advances continuously while archiving runs, so it is a reading taken at refresh time, not a value that stays true — the platform checks a restore target against the window it has at that moment.
+- `maintenance_window` (Attributes) When the platform may update this PostgreSQL instance: `mode` (`immediate`, `nightly`, `weekly`), `weekday` (weekly only), `start_time` (`HH:MM`), `duration_hours` and `time_zone`; the keys the mode does not use are null. (see [below for nested schema](#nestedatt--maintenance_window))
 - `parameter_group_id` (String) The parameter group attached to the instance, null when the instance runs on server defaults.
 - `pitr_archive_paused_reason` (String) Why the platform has paused write-ahead log archiving, null when it is not paused. `tenant_cap` is the tenant's retained-storage cap; `platform_disabled` is a fleet-wide pause. Any other value means a reason this provider release does not know about.
 - `pitr_capable` (Boolean) Whether the instance CAN do point-in-time recovery. Fixed when it was created and never changes, so it is what tells "turned off" apart from "cannot be turned on".
@@ -109,3 +111,14 @@ output "billing_tls" {
 - `updated_at` (String) The timestamp when the instance was last updated, null when the platform has not recorded one.
 - `version` (String) The PostgreSQL version (the wire's typeVersion).
 - `vpc_id` (String) The VPC ID where the instance is deployed.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Read-Only:
+
+- `duration_hours` (Number) The window's length in hours; null on `immediate`.
+- `mode` (String) `immediate`, `nightly` or `weekly`.
+- `start_time` (String) The local start, `HH:MM`; null on `immediate`.
+- `time_zone` (String) The IANA time zone; null on `immediate`.
+- `weekday` (String) The day a weekly window opens; null otherwise.

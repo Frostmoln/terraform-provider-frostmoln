@@ -7,7 +7,8 @@ description: |-
   Authoritative scope — who owns what on this resource, declared in internal/scopedecl and machine-checked against the schema.
   Enacted and reconciled — every configurable attribute not listed below: the platform applies it, and a refresh reads the truth back.
   Create-immutable — flavor_id, instance_id, name: a replica's source, name and flavor are fixed at create — a change re-creates the replica.
-  Observed, not enacted — hostname: platform-derived at create from the replica's name, the VPC, tenant and organization; fixed for life, null on a replica built before TLS. replication_lag_bytes: the live replication position as the platform reports it — it moves continuously. require_tls: the primary's TLS requirement, inherited at create and fixed. tags_all: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. tls_enabled: whether the platform issued the replica its own certificate at create; false for a replica built before TLS.
+  Observed, not enacted — hostname: platform-derived at create from the replica's name, the VPC, tenant and organization; fixed for life, null on a replica built before TLS. image_version: the platform replaces the server with one on a newer platform image inside maintenance_window, without an apply. replication_lag_bytes: the live replication position as the platform reports it — it moves continuously. require_tls: the primary's TLS requirement, inherited at create and fixed. tags_all: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. tls_enabled: whether the platform issued the replica its own certificate at create; false for a replica built before TLS.
+  Platform-invented default — maintenance window assigned at create when maintenance_window is unset (nightly, 02:00-03:00 Europe/Stockholm): keep-with-docs. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
 ---
 
 # frostmoln_postgres_read_replica (Resource)
@@ -20,7 +21,9 @@ Manages a read replica of a managed PostgreSQL instance. Every attribute except 
 
 **Create-immutable** — `flavor_id`, `instance_id`, `name`: a replica's source, name and flavor are fixed at create — a change re-creates the replica.
 
-**Observed, not enacted** — `hostname`: platform-derived at create from the replica's `name`, the VPC, tenant and organization; fixed for life, null on a replica built before TLS. `replication_lag_bytes`: the live replication position as the platform reports it — it moves continuously. `require_tls`: the primary's TLS requirement, inherited at create and fixed. `tags_all`: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. `tls_enabled`: whether the platform issued the replica its own certificate at create; false for a replica built before TLS.
+**Observed, not enacted** — `hostname`: platform-derived at create from the replica's `name`, the VPC, tenant and organization; fixed for life, null on a replica built before TLS. `image_version`: the platform replaces the server with one on a newer platform image inside `maintenance_window`, without an apply. `replication_lag_bytes`: the live replication position as the platform reports it — it moves continuously. `require_tls`: the primary's TLS requirement, inherited at create and fixed. `tags_all`: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. `tls_enabled`: whether the platform issued the replica its own certificate at create; false for a replica built before TLS.
+
+**Platform-invented default** — maintenance window assigned at create when `maintenance_window` is unset (`nightly`, 02:00-03:00 `Europe/Stockholm`): **keep-with-docs**. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
 
 ## Example Usage
 
@@ -36,6 +39,14 @@ resource "frostmoln_postgres_read_replica" "reader" {
   # the provider's default_tags; changing them updates in place.
   tags = {
     env = "prod"
+  }
+
+  # When the platform may update the replica, on its own schedule (never its primary's), such as moving it onto a newer platform
+  # image (image_version). Omit the block for the default: nightly 02:00-03:00
+  # Europe/Stockholm. Removing it later keeps the stored window.
+  maintenance_window = {
+    mode       = "nightly"
+    start_time = "01:00"
   }
 }
 
@@ -61,6 +72,7 @@ output "postgres_reader_hostname" {
 ### Optional
 
 - `flavor_id` (String) Flavor ID sizing the replica (e.g. db.gp1.small). Optional; when omitted the replica inherits the primary's flavor, which is returned as the computed value. Immutable — changing it replaces the replica.
+- `maintenance_window` (Attributes) When the platform may update this PostgreSQL read replica, such as replacing its server with one on a newer platform image (`image_version`). Every PostgreSQL read replica has exactly one window. `mode` is `immediate` (updates start as soon as they are due), `nightly` (every night from `start_time` for 1 hour) or `weekly` (on `weekday` from `start_time` for `duration_hours`, 1-12). Times are wall-clock times in `time_zone` (an IANA name, default `Europe/Stockholm`), and a window lasts its duration in elapsed time across a daylight-saving change. Leave the block unset to keep the stored window (the default, `nightly` 02:00-03:00 `Europe/Stockholm`, on a new PostgreSQL read replica); removing it from the configuration keeps the stored window, with no change planned. A set block names `mode` and what the mode needs: `start_time` on `nightly`; `weekday`, `start_time` and `duration_hours` on `weekly`. `time_zone` left out keeps the stored zone (`Europe/Stockholm` on a resource that has none), and a nightly `duration_hours` left out is 1; an attribute the mode does not use is null. Changing the window needs the permission to update the PostgreSQL read replica. The provider sends the window only when the planned value differs from the stored one. (see [below for nested schema](#nestedatt--maintenance_window))
 - `tags` (Map of String) Resource tags on the read replica itself: your own key/value metadata for search and filtering, stored by the platform only. A replica's tags are its own: they are not copied from the primary instance, and the primary's are not changed. Changing them updates the replica in place and starts no work on it. At most 32 keys including the tenant's default tags, which the platform merges in at create; a key is 1-64 bytes matching `^[a-zA-Z0-9]([a-zA-Z0-9._:/-]*[a-zA-Z0-9])?$`, a value at most 256 bytes; keys beginning `frostmoln_` or `frostmoln-` (any case) are reserved. Merged with the provider's `default_tags` on every write (a key set here wins). Holds only the keys this configuration sets; the full set is in `tags_all`.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
@@ -68,6 +80,7 @@ output "postgres_reader_hostname" {
 
 - `hostname` (String) The replica's own internal DNS name (`<label>.db.<vpc-label>.<tenant-label>.<org-label>.fm.internal`, the label derived from the replica's name), resolvable inside its VPC; its TLS certificate is issued for this name. Fixed once assigned. Null on a replica built before TLS.
 - `id` (String) The unique identifier of the read replica.
+- `image_version` (String) The version of the platform image the server runs. The platform moves it onto a newer image inside `maintenance_window`, so it changes outside Terraform; null while unknown.
 - `port` (Number) The port number the read replica is listening on.
 - `private_ip` (String) The private IP address of the read replica.
 - `replication_lag_bytes` (Number) The replication lag in bytes between primary and replica.
@@ -75,6 +88,18 @@ output "postgres_reader_hostname" {
 - `status` (String) The current status of the read replica.
 - `tags_all` (Map of String) Every tag the platform holds on this resource: the provider's `default_tags`, this resource's own `tags` (which win on a shared key), and any key set outside Terraform — in the portal, by the fm CLI, or stamped by the platform. Keys set outside Terraform appear only here and are kept on every apply, never removed.
 - `tls_enabled` (Boolean) Whether the replica presents its own certificate for `hostname` from the Frostmoln customer CA, so a client can connect with `sslmode=verify-full` (see the `frostmoln_ca_bundle` data source). False on a replica built before TLS.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Optional:
+
+- `duration_hours` (Number) Whole hours: exactly 1 on `nightly` (the default there), 1-12 on `weekly` (required there). Null on `immediate`.
+- `mode` (String) Required in the block. `immediate`, `nightly` or `weekly`.
+- `start_time` (String) `nightly` and `weekly`, and required there: the local start, `HH:MM`, 24-hour. Null on `immediate`.
+- `time_zone` (String) `nightly` and `weekly`: an IANA time zone such as `Europe/Stockholm` (the default). Null on `immediate`.
+- `weekday` (String) `weekly` only, and required there: the local day the window opens, one of `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. Null on the other modes.
+
 
 <a id="nestedblock--timeouts"></a>
 ### Nested Schema for `timeouts`

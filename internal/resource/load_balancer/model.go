@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/reservedmeta"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/timeouts"
@@ -36,6 +37,9 @@ type LoadBalancerModel struct {
 	// Timeouts carries the customer-tunable wait budgets; a nil pointer is an
 	// absent block, which resolves to the resource's hardcoded defaults.
 	Timeouts *timeouts.Model `tfsdk:"timeouts"`
+	// MaintenanceWindow is when the platform may update an l7 load balancer
+	// (internal/maintwindow); null on l4, which has none.
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
 }
 
 // apiLoadBalancer is the API representation of a load balancer.
@@ -57,6 +61,8 @@ type apiLoadBalancer struct {
 	Tags               map[string]string `json:"tags,omitempty"`
 	CreatedAt          string            `json:"createdAt"`
 	UpdatedAt          string            `json:"updatedAt,omitempty"`
+	// MaintenanceWindow is the stored window of an l7 load balancer; absent on l4.
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
 }
 
 // apiLoadBalancerList is the family listing the create-timeout adoption sweep
@@ -93,6 +99,8 @@ type apiUpdateLoadBalancerRequest struct {
 	Name        *string            `json:"name,omitempty"`
 	Description *string            `json:"description,omitempty"`
 	Tags        *map[string]string `json:"tags,omitempty"`
+	// MaintenanceWindow is sent only when the plan moves it (maintwindow.ToSend).
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
 }
 
 // toCreateRequest converts the Terraform model to an API create request.
@@ -146,6 +154,7 @@ func (m *LoadBalancerModel) toUpdateRequest() apiUpdateLoadBalancerRequest {
 
 // fromAPI populates the Terraform model from an API response.
 func (m *LoadBalancerModel) fromAPI(ctx context.Context, lb *apiLoadBalancer, diags *diag.Diagnostics) {
+	m.MaintenanceWindow = maintwindow.FromAPI(lb.MaintenanceWindow)
 	m.ID = types.StringValue(lb.ID)
 	m.Name = types.StringValue(lb.Name)
 	m.VPCID = types.StringValue(lb.VPCID)

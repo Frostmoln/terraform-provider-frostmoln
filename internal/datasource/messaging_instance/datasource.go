@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 )
 
@@ -47,6 +48,9 @@ type messagingInstanceModel struct {
 	CreatedAt       types.String `tfsdk:"created_at"`
 	UpdatedAt       types.String `tfsdk:"updated_at"`
 	Tags            types.Map    `tfsdk:"tags"`
+	// MaintenanceWindow is when the platform may update the messaging instance (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
+	ImageVersion      types.String      `tfsdk:"image_version"`
 }
 
 // apiMessagingInstance is the API representation of a managed messaging instance.
@@ -71,7 +75,9 @@ type apiMessagingInstance struct {
 	CreatedAt       string `json:"createdAt"`
 	UpdatedAt       string `json:"updatedAt,omitempty"`
 	// Tags are the resource's customer resource tags ({} when untagged).
-	Tags map[string]string `json:"tags"`
+	Tags              map[string]string   `json:"tags"`
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
+	ImageVersion      string              `json:"imageVersion,omitempty"`
 }
 
 func (d *messagingInstanceDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -82,6 +88,8 @@ func (d *messagingInstanceDataSource) Schema(_ context.Context, _ datasource.Sch
 	resp.Schema = schema.Schema{
 		Description: "Look up a managed messaging (LavinMQ) instance by ID.",
 		Attributes: map[string]schema.Attribute{
+			maintwindow.Attribute: maintwindow.DataSourceAttribute("messaging instance"),
+			"image_version":       maintwindow.ImageVersionDataSourceAttribute(),
 			"id": schema.StringAttribute{
 				Description: "The unique identifier of the messaging instance.",
 				Required:    true,
@@ -262,6 +270,8 @@ func (d *messagingInstanceDataSource) Read(ctx context.Context, req datasource.R
 	// The platform's reserved namespace is filtered as on the resource read-back,
 	// so `tags` means the same thing on every surface.
 	state.Tags = tftags.OfferTagsValue(inst.Tags)
+	state.MaintenanceWindow = maintwindow.FromAPI(inst.MaintenanceWindow)
+	state.ImageVersion = maintwindow.ImageVersionValue(inst.ImageVersion)
 	if inst.UpdatedAt != "" {
 		state.UpdatedAt = types.StringValue(inst.UpdatedAt)
 	} else {

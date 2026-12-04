@@ -58,6 +58,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/pubid"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 )
@@ -101,6 +102,9 @@ type applicationGatewayModel struct {
 	UpdatedAt         types.String `tfsdk:"updated_at"`
 	Tags              types.Map    `tfsdk:"tags"`
 	TenantID          types.String `tfsdk:"tenant_id"`
+	// MaintenanceWindow is when the platform may update the Application Gateway (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
+	ImageVersion      types.String      `tfsdk:"image_version"`
 }
 
 // apiGateway is the API representation of one Application Gateway — the same
@@ -143,8 +147,10 @@ type apiGateway struct {
 	CreatedAt       string  `json:"createdAt"`
 	UpdatedAt       string  `json:"updatedAt,omitempty"`
 	// Tags are the resource's customer resource tags ({} when untagged).
-	Tags      map[string]string `json:"tags"`
-	DeletedAt *string           `json:"deletedAt,omitempty"`
+	Tags              map[string]string   `json:"tags"`
+	DeletedAt         *string             `json:"deletedAt,omitempty"`
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
+	ImageVersion      string              `json:"imageVersion,omitempty"`
 }
 
 type apiGatewayList struct {
@@ -174,6 +180,8 @@ func (d *applicationGatewayDataSource) Schema(_ context.Context, _ datasource.Sc
 			"names the colliding ids). A deleted gateway never resolves — by id or by name — " +
 			"the same rule the `frostmoln_application_gateway` resource's read applies.",
 		Attributes: map[string]schema.Attribute{
+			maintwindow.Attribute: maintwindow.DataSourceAttribute("Application Gateway"),
+			"image_version":       maintwindow.ImageVersionDataSourceAttribute(),
 			"id": schema.StringAttribute{
 				Description: "The unique identifier of the Application Gateway. Exactly one of " +
 					"id or name must be specified.",
@@ -583,6 +591,8 @@ func setInstanceState(state *applicationGatewayModel, gw *apiGateway) {
 	// The platform's reserved namespace is filtered as on the resource read-back,
 	// so `tags` means the same thing on every surface.
 	state.Tags = tftags.OfferTagsValue(gw.Tags)
+	state.MaintenanceWindow = maintwindow.FromAPI(gw.MaintenanceWindow)
+	state.ImageVersion = maintwindow.ImageVersionValue(gw.ImageVersion)
 	state.UpdatedAt = stringFromWire(gw.UpdatedAt)
 	state.TenantID = stringFromWire(gw.TenantID)
 }

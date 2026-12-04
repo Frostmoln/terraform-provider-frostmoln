@@ -14,7 +14,8 @@ description: |-
   Authoritative scope — who owns what on this resource, declared in internal/scopedecl and machine-checked against the schema.
   Enacted and reconciled — every configurable attribute not listed below: the platform applies it, and a refresh reads the truth back.
   Create-immutable — flavor_id, public_ip_id, public_ip_mode, subnet_id, vpc_id: the platform has no in-place migration for it — a change destroys and re-creates the gateway.
-  Observed, not enacted — public_ip: pool-allocated by the platform when the configuration names no public_ip_id. tags_all: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. version: platform-managed: chosen by the server at create and upgraded by the platform, never by configuration.
+  Observed, not enacted — image_version: the platform replaces the server with one on a newer platform image inside maintenance_window, without an apply. public_ip: pool-allocated by the platform when the configuration names no public_ip_id. tags_all: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. version: platform-managed: chosen by the server at create and upgraded by the platform, never by configuration.
+  Platform-invented default — maintenance window assigned at create when maintenance_window is unset (nightly, 02:00-03:00 Europe/Stockholm): keep-with-docs. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
 ---
 
 # frostmoln_application_gateway (Resource)
@@ -41,7 +42,9 @@ It changes ORDER only: nothing is created and nothing is released. It does not a
 
 **Create-immutable** — `flavor_id`, `public_ip_id`, `public_ip_mode`, `subnet_id`, `vpc_id`: the platform has no in-place migration for it — a change destroys and re-creates the gateway.
 
-**Observed, not enacted** — `public_ip`: pool-allocated by the platform when the configuration names no `public_ip_id`. `tags_all`: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. `version`: platform-managed: chosen by the server at create and upgraded by the platform, never by configuration.
+**Observed, not enacted** — `image_version`: the platform replaces the server with one on a newer platform image inside `maintenance_window`, without an apply. `public_ip`: pool-allocated by the platform when the configuration names no `public_ip_id`. `tags_all`: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. `version`: platform-managed: chosen by the server at create and upgraded by the platform, never by configuration.
+
+**Platform-invented default** — maintenance window assigned at create when `maintenance_window` is unset (`nightly`, 02:00-03:00 `Europe/Stockholm`): **keep-with-docs**. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
 
 ## Example Usage
 
@@ -68,6 +71,17 @@ resource "frostmoln_application_gateway" "edge" {
   # the provider's default_tags; changing them updates in place.
   tags = {
     env = "prod"
+  }
+
+  # When the platform may update the gateway, such as moving it onto a newer platform
+  # image (image_version). Omit the block for the default: nightly 02:00-03:00
+  # Europe/Stockholm. Removing it later keeps the stored window.
+  maintenance_window = {
+    mode           = "weekly"
+    weekday        = "sun"
+    start_time     = "03:00"
+    duration_hours = 4
+    time_zone      = "Europe/Stockholm"
   }
 }
 
@@ -96,6 +110,7 @@ resource "frostmoln_application_gateway" "byo" {
 
 ### Optional
 
+- `maintenance_window` (Attributes) When the platform may update this Application Gateway, such as replacing its server with one on a newer platform image (`image_version`). Every Application Gateway has exactly one window. `mode` is `immediate` (updates start as soon as they are due), `nightly` (every night from `start_time` for 1 hour) or `weekly` (on `weekday` from `start_time` for `duration_hours`, 1-12). Times are wall-clock times in `time_zone` (an IANA name, default `Europe/Stockholm`), and a window lasts its duration in elapsed time across a daylight-saving change. Leave the block unset to keep the stored window (the default, `nightly` 02:00-03:00 `Europe/Stockholm`, on a new Application Gateway); removing it from the configuration keeps the stored window, with no change planned. A set block names `mode` and what the mode needs: `start_time` on `nightly`; `weekday`, `start_time` and `duration_hours` on `weekly`. `time_zone` left out keeps the stored zone (`Europe/Stockholm` on a resource that has none), and a nightly `duration_hours` left out is 1; an attribute the mode does not use is null. Changing the window needs the permission to update the Application Gateway. The provider sends the window only when the planned value differs from the stored one. A gateway whose configuration was never applied is not updated until it has been applied once. (see [below for nested schema](#nestedatt--maintenance_window))
 - `public_ip_id` (String) The ID of a Public IP you already own, used when `public_ip_mode` is `selected`. Changing this forces a new resource.
 
 This is **not** populated for a pool-allocated gateway: the allocated address is visible as `public_ip` and has no id here, so that this attribute round-trips exactly what you configured.
@@ -118,6 +133,7 @@ Changing this forces a new resource.
 - `config_status` (String) What happened to the last configuration apply: `pending`, `applying`, `applied`, `failed` or `unknown`. Distinct from `status`, which is the appliance's lifecycle — a gateway can be `running` while its last configuration change was refused.
 - `created_at` (String) The creation timestamp.
 - `id` (String) The unique identifier of the Application Gateway.
+- `image_version` (String) The version of the platform image the server runs. The platform moves it onto a newer image inside `maintenance_window`, so it changes outside Terraform; null while unknown.
 - `private_ip` (String) The appliance's address inside your VPC.
 - `public_ip` (String) The gateway's public address.
 - `status` (String) The gateway's lifecycle state.
@@ -126,6 +142,18 @@ Changing this forces a new resource.
 - `version` (String) The appliance version this gateway runs. Read-only: the version is platform-managed and chosen by the server at create. You author routes, backends and WAF rules, never the data-plane configuration, so there is no version contract to pin here. WAF ruleset versions, which you do control, are on the WAF policy.
 - `vpc_cidr` (String) The gateway's VPC range. Backend addresses are validated against it.
 - `waf_policy_id` (String) The WAF policy attached to this gateway, if any.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Optional:
+
+- `duration_hours` (Number) Whole hours: exactly 1 on `nightly` (the default there), 1-12 on `weekly` (required there). Null on `immediate`.
+- `mode` (String) Required in the block. `immediate`, `nightly` or `weekly`.
+- `start_time` (String) `nightly` and `weekly`, and required there: the local start, `HH:MM`, 24-hour. Null on `immediate`.
+- `time_zone` (String) `nightly` and `weekly`: an IANA time zone such as `Europe/Stockholm` (the default). Null on `immediate`.
+- `weekday` (String) `weekly` only, and required there: the local day the window opens, one of `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. Null on the other modes.
+
 
 <a id="nestedblock--timeouts"></a>
 ### Nested Schema for `timeouts`

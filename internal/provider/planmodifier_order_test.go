@@ -447,7 +447,7 @@ func replayModifiers(t *testing.T, attrPath string, a schema.Attribute) (onChang
 		if len(a.PlanModifiers) == 0 {
 			return false, false
 		}
-		objType, ok := a.GetType().(types.ObjectType)
+		objType, ok := objectTypeOf(a.GetType())
 		if !ok {
 			t.Fatalf("%s: object-level modifiers on a custom object type %T are not replayed — extend replayModifiers", attrPath, a.GetType())
 		}

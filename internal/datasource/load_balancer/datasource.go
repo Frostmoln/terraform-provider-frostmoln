@@ -47,6 +47,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/pubid"
 )
 
@@ -82,6 +83,8 @@ type loadBalancerModel struct {
 	CreatedAt          types.String `tfsdk:"created_at"`
 	UpdatedAt          types.String `tfsdk:"updated_at"`
 	TenantID           types.String `tfsdk:"tenant_id"`
+	// MaintenanceWindow is when the platform may update the load balancer (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
 }
 
 // apiLoadBalancer is the API representation of one load balancer — the wire
@@ -90,23 +93,24 @@ type loadBalancerModel struct {
 // carried here, for the same one-collection-one-owner reason the schema omits
 // them; the child resources read and manage them.
 type apiLoadBalancer struct {
-	ID                 string `json:"id"`
-	Name               string `json:"name"`
-	Description        string `json:"description,omitempty"`
-	VPCID              string `json:"vpcId"`
-	SubnetID           string `json:"subnetId"`
-	VIPAddress         string `json:"vipAddress,omitempty"`
-	VIPPortID          string `json:"vipPortId,omitempty"`
-	Scheme             string `json:"scheme"`
-	PublicIPID         string `json:"publicIpId,omitempty"`
-	PublicIPAddress    string `json:"publicIpAddress,omitempty"`
-	Type               string `json:"type,omitempty"`
-	Status             string `json:"status"`
-	ProvisioningStatus string `json:"provisioningStatus"`
-	OperatingStatus    string `json:"operatingStatus"`
-	CreatedAt          string `json:"createdAt"`
-	UpdatedAt          string `json:"updatedAt"`
-	TenantID           string `json:"tenantId"`
+	ID                 string              `json:"id"`
+	Name               string              `json:"name"`
+	Description        string              `json:"description,omitempty"`
+	VPCID              string              `json:"vpcId"`
+	SubnetID           string              `json:"subnetId"`
+	VIPAddress         string              `json:"vipAddress,omitempty"`
+	VIPPortID          string              `json:"vipPortId,omitempty"`
+	Scheme             string              `json:"scheme"`
+	PublicIPID         string              `json:"publicIpId,omitempty"`
+	PublicIPAddress    string              `json:"publicIpAddress,omitempty"`
+	Type               string              `json:"type,omitempty"`
+	Status             string              `json:"status"`
+	ProvisioningStatus string              `json:"provisioningStatus"`
+	OperatingStatus    string              `json:"operatingStatus"`
+	CreatedAt          string              `json:"createdAt"`
+	UpdatedAt          string              `json:"updatedAt"`
+	TenantID           string              `json:"tenantId"`
+	MaintenanceWindow  *maintwindow.Window `json:"maintenanceWindow,omitempty"`
 }
 
 // apiLoadBalancerList is the list envelope. Its count key is `total` — NOT
@@ -144,6 +148,7 @@ func (d *loadBalancerDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 			"`frostmoln_lb_pool`, `frostmoln_lb_member` and `frostmoln_lb_health_monitor`, so this " +
 			"resolver's job is the id the child resources are addressed by.",
 		Attributes: map[string]schema.Attribute{
+			maintwindow.Attribute: maintwindow.DataSourceAttribute("load balancer"),
 			"id": schema.StringAttribute{
 				Description: "The unique identifier of the load balancer. Exactly one of " +
 					"id or name must be specified.",
@@ -513,6 +518,7 @@ func (v validLoadBalancerIDValidator) ValidateString(_ context.Context, req vali
 // tell "no value" apart from "empty value". The `vpc_id` input becomes the
 // observed VPC here, exactly as frostmoln_subnet's does.
 func setInstanceState(state *loadBalancerModel, lb *apiLoadBalancer) {
+	state.MaintenanceWindow = maintwindow.FromAPI(lb.MaintenanceWindow)
 	state.ID = types.StringValue(lb.ID)
 	state.Name = types.StringValue(lb.Name)
 	state.Description = stringFromWire(lb.Description)

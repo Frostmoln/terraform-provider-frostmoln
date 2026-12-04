@@ -7,6 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/timeouts"
 )
@@ -34,6 +35,10 @@ type PostgresReadReplicaModel struct {
 	// Timeouts carries the customer-tunable wait budgets; a nil pointer is an
 	// absent block, which resolves to the resource's hardcoded defaults.
 	Timeouts *timeouts.Model `tfsdk:"timeouts"`
+	// MaintenanceWindow is when the platform may update the PostgreSQL read replica, ImageVersion the
+	// platform image it runs (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
+	ImageVersion      types.String      `tfsdk:"image_version"`
 }
 
 // apiPostgresReadReplica is the API representation of a PostgreSQL read replica.
@@ -56,6 +61,10 @@ type apiPostgresReadReplica struct {
 	Hostname   string `json:"hostname,omitempty"`
 	// Tags are the replica's customer resource tags ({} when untagged).
 	Tags map[string]string `json:"tags"`
+	// MaintenanceWindow is the stored window (all five keys); ImageVersion the platform
+	// image the server runs, empty while unknown.
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
+	ImageVersion      string              `json:"imageVersion,omitempty"`
 }
 
 // apiCreatePostgresReadReplicaRequest is the API request to create a read replica.
@@ -67,6 +76,9 @@ type apiCreatePostgresReadReplicaRequest struct {
 	// Tags is default_tags ∪ tags (tftags.ForCreate), omitted when empty; the API
 	// merges the tenant's default tags in (the primary's tags are not inherited).
 	Tags map[string]string `json:"tags,omitempty"`
+	// MaintenanceWindow is sent only when the configuration sets the block; omitted,
+	// the platform applies the default window (maintwindow.ForCreate).
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
 }
 
 // apiUpdateTagsRequest is PATCH .../replicas/{id}: `tags` is the replica's only
@@ -86,6 +98,8 @@ func (m *PostgresReadReplicaModel) toCreateRequest(_ context.Context, _ *diag.Di
 
 // fromAPI populates the Terraform model from an API response.
 func (m *PostgresReadReplicaModel) fromAPI(ctx context.Context, replica *apiPostgresReadReplica, diags *diag.Diagnostics) {
+	m.MaintenanceWindow = maintwindow.FromAPI(replica.MaintenanceWindow)
+	m.ImageVersion = maintwindow.ImageVersionValue(replica.ImageVersion)
 	// Tags: `tags` keeps the keys the prior value (plan or state) names, `tags_all`
 	// every customer key the platform holds.
 	m.Tags, m.TagsAll = tftags.ReadBack(ctx, tftags.OfferCustomerTags(replica.Tags), m.Tags, diags)

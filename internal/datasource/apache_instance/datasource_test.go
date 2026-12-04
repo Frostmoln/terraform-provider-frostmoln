@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 )
 
 func TestNewDataSource(t *testing.T) {
@@ -111,30 +112,32 @@ func configVal(t *testing.T, id string) tftypes.Value {
 	schemaResp := getDSSchema(t)
 	tfType := schemaResp.Schema.Type().TerraformType(context.Background())
 	return tftypes.NewValue(tfType, map[string]tftypes.Value{
-		"id":                tftypes.NewValue(tftypes.String, id),
-		"name":              tftypes.NewValue(tftypes.String, nil),
-		"version":           tftypes.NewValue(tftypes.String, nil),
-		"flavor_id":         tftypes.NewValue(tftypes.String, nil),
-		"storage_gb":        tftypes.NewValue(tftypes.Number, nil),
-		"size_bytes":        tftypes.NewValue(tftypes.Number, nil),
-		"vpc_id":            tftypes.NewValue(tftypes.String, nil),
-		"subnet_id":         tftypes.NewValue(tftypes.String, nil),
-		"tls_enabled":       tftypes.NewValue(tftypes.Bool, nil),
-		"php_enabled":       tftypes.NewValue(tftypes.Bool, nil),
-		"php_version":       tftypes.NewValue(tftypes.String, nil),
-		"config":            tftypes.NewValue(tftypes.Map{ElementType: tftypes.String}, nil),
-		"public":            tftypes.NewValue(tftypes.Bool, nil),
-		"public_ip":         tftypes.NewValue(tftypes.String, nil),
-		"status":            tftypes.NewValue(tftypes.String, nil),
-		"private_ip":        tftypes.NewValue(tftypes.String, nil),
-		"port":              tftypes.NewValue(tftypes.Number, nil),
-		"created_at":        tftypes.NewValue(tftypes.String, nil),
-		"updated_at":        tftypes.NewValue(tftypes.String, nil),
-		"tags":              tftypes.NewValue(tftypes.Map{ElementType: tftypes.String}, nil),
-		"require_tls":       tftypes.NewValue(tftypes.Bool, nil),
-		"hostname":          tftypes.NewValue(tftypes.String, nil),
-		"tenant_id":         tftypes.NewValue(tftypes.String, nil),
-		"security_group_id": tftypes.NewValue(tftypes.String, nil),
+		"id":                 tftypes.NewValue(tftypes.String, id),
+		"name":               tftypes.NewValue(tftypes.String, nil),
+		"version":            tftypes.NewValue(tftypes.String, nil),
+		"flavor_id":          tftypes.NewValue(tftypes.String, nil),
+		"storage_gb":         tftypes.NewValue(tftypes.Number, nil),
+		"size_bytes":         tftypes.NewValue(tftypes.Number, nil),
+		"vpc_id":             tftypes.NewValue(tftypes.String, nil),
+		"subnet_id":          tftypes.NewValue(tftypes.String, nil),
+		"tls_enabled":        tftypes.NewValue(tftypes.Bool, nil),
+		"php_enabled":        tftypes.NewValue(tftypes.Bool, nil),
+		"php_version":        tftypes.NewValue(tftypes.String, nil),
+		"config":             tftypes.NewValue(tftypes.Map{ElementType: tftypes.String}, nil),
+		"public":             tftypes.NewValue(tftypes.Bool, nil),
+		"public_ip":          tftypes.NewValue(tftypes.String, nil),
+		"status":             tftypes.NewValue(tftypes.String, nil),
+		"private_ip":         tftypes.NewValue(tftypes.String, nil),
+		"port":               tftypes.NewValue(tftypes.Number, nil),
+		"created_at":         tftypes.NewValue(tftypes.String, nil),
+		"maintenance_window": tftypes.NewValue(maintwindow.TerraformType(), nil),
+		"image_version":      tftypes.NewValue(tftypes.String, nil),
+		"updated_at":         tftypes.NewValue(tftypes.String, nil),
+		"tags":               tftypes.NewValue(tftypes.Map{ElementType: tftypes.String}, nil),
+		"require_tls":        tftypes.NewValue(tftypes.Bool, nil),
+		"hostname":           tftypes.NewValue(tftypes.String, nil),
+		"tenant_id":          tftypes.NewValue(tftypes.String, nil),
+		"security_group_id":  tftypes.NewValue(tftypes.String, nil),
 	})
 }
 

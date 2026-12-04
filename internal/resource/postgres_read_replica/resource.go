@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/scopedecl"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/timeouts"
@@ -207,6 +208,8 @@ func (r *postgresReadReplicaResource) Schema(_ context.Context, _ resource.Schem
 		"they are not copied from the primary instance, and the primary's are not changed. Changing them updates " +
 		"the replica in place and starts no work on it.")
 	resp.Schema.Attributes["tags_all"] = tftags.TagsAllAttribute()
+	resp.Schema.Attributes[maintwindow.Attribute] = maintwindow.ResourceAttribute("PostgreSQL read replica", "")
+	resp.Schema.Attributes["image_version"] = maintwindow.ImageVersionResourceAttribute()
 }
 
 // ModifyPlan plans tags_all: a default_tags change, or a managed key's drift,
@@ -246,6 +249,7 @@ func (r *postgresReadReplicaResource) Create(ctx context.Context, req resource.C
 	}
 
 	apiReq := plan.toCreateRequest(ctx, &resp.Diagnostics)
+	apiReq.MaintenanceWindow = maintwindow.ForCreate(plan.MaintenanceWindow)
 	defaults := r.client.DefaultTags()
 	apiReq.Tags = tftags.ForCreate(ctx, defaults, plan.Tags, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
@@ -391,6 +395,7 @@ func (r *postgresReadReplicaResource) Create(ctx context.Context, req resource.C
 	}
 
 	plan.fromAPI(ctx, finalReplica, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -467,12 +472,18 @@ func (r *postgresReadReplicaResource) Update(ctx context.Context, req resource.U
 	// write it; that also ends an import's pending state.
 	tftags.RecordDefaults(ctx, resp.Private, defaults, &resp.Diagnostics)
 
+	// The window, in a write of its own: sent only when the plan moves it.
+	if maintwindow.Apply(ctx, r.client, memberPath, true, plan.MaintenanceWindow, state.MaintenanceWindow, "PostgreSQL read replica", &resp.Diagnostics) {
+		return
+	}
+
 	replica, err := get(ctx)
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to read PostgreSQL read replica after update", err.Error())
 		return
 	}
 	plan.fromAPI(ctx, replica, &resp.Diagnostics)
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, &plan.ImageVersion, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 

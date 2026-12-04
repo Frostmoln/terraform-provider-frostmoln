@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 )
 
@@ -47,6 +48,9 @@ type valkeyInstanceModel struct {
 	TLSEnabled types.Bool   `tfsdk:"tls_enabled"`
 	Hostname   types.String `tfsdk:"hostname"`
 	TLSPort    types.Int64  `tfsdk:"tls_port"`
+	// MaintenanceWindow is when the platform may update the Valkey instance (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
+	ImageVersion      types.String      `tfsdk:"image_version"`
 }
 
 // apiValkeyInstance is the API representation of a managed Valkey instance.
@@ -73,7 +77,9 @@ type apiValkeyInstance struct {
 	Hostname   string `json:"hostname,omitempty"`
 	TLSPort    int    `json:"tlsPort,omitempty"`
 	// Tags are the resource's customer resource tags ({} when untagged).
-	Tags map[string]string `json:"tags"`
+	Tags              map[string]string   `json:"tags"`
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
+	ImageVersion      string              `json:"imageVersion,omitempty"`
 }
 
 func (d *valkeyInstanceDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -84,6 +90,8 @@ func (d *valkeyInstanceDataSource) Schema(_ context.Context, _ datasource.Schema
 	resp.Schema = schema.Schema{
 		Description: "Look up a managed Valkey instance by ID.",
 		Attributes: map[string]schema.Attribute{
+			maintwindow.Attribute: maintwindow.DataSourceAttribute("Valkey instance"),
+			"image_version":       maintwindow.ImageVersionDataSourceAttribute(),
 			"id": schema.StringAttribute{
 				Description: "The unique identifier of the Valkey instance.",
 				Required:    true,
@@ -237,6 +245,8 @@ func (d *valkeyInstanceDataSource) Read(ctx context.Context, req datasource.Read
 	// The platform's reserved namespace is filtered as on the resource read-back,
 	// so `tags` means the same thing on every surface.
 	state.Tags = tftags.OfferTagsValue(inst.Tags)
+	state.MaintenanceWindow = maintwindow.FromAPI(inst.MaintenanceWindow)
+	state.ImageVersion = maintwindow.ImageVersionValue(inst.ImageVersion)
 	if inst.UpdatedAt != "" {
 		state.UpdatedAt = types.StringValue(inst.UpdatedAt)
 	} else {

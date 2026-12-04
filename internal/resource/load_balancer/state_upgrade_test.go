@@ -164,6 +164,9 @@ func TestUpgradeStatePreservesEveryOtherAttribute(t *testing.T) {
 		if name == "tags_all" {
 			continue // younger than v0; derived by the upgrader (TestUpgradeStateSetsTagsAll)
 		}
+		if name == "maintenance_window" {
+			continue // younger than v0; written null by the upgrader, filled by the next read
+		}
 		if _, ok := up.PriorSchema.Attributes[name]; !ok {
 			t.Errorf("attribute %q is missing from the v0 prior schema; its value would be dropped on upgrade", name)
 		}

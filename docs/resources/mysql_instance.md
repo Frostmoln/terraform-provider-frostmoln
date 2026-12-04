@@ -10,7 +10,8 @@ description: |-
   Create-immutable — ha_enabled, subnet_id, version, vpc_id: the platform has no in-place migration for it — a change re-creates the instance.
   Create-immutable — require_tls: the TLS requirement is fixed at create (the platform refuses a change with REQUIRE_TLS_IMMUTABLE); a change re-creates the instance, and an instance whose state predates the attribute is never replaced for it.
   Create-only, change refused (not replaced) — parameter_group_id: the platform stores the parameter group reference but its parameter-apply is an unimplemented stub — the values never reach the running server on create or on update, so any value is refused outright at plan and apply instead of recorded as intent that is not enacted.
-  Observed, not enacted — hostname: platform-derived at create from name's DNS label, the VPC, tenant and organization; fixed for life (a rename does not move it), null on an instance built before TLS. private_ip: platform-assigned from the subnet at create. public_ip: platform-assigned where the offer exposes one. tags_all: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. tls_enabled: whether the instance serves a Frostmoln-issued certificate: set when the platform issues one at create, false for an instance built before TLS.
+  Observed, not enacted — hostname: platform-derived at create from name's DNS label, the VPC, tenant and organization; fixed for life (a rename does not move it), null on an instance built before TLS. image_version: the platform replaces the server with one on a newer platform image inside maintenance_window, without an apply. private_ip: platform-assigned from the subnet at create. public_ip: platform-assigned where the offer exposes one. tags_all: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. tls_enabled: whether the instance serves a Frostmoln-issued certificate: set when the platform issues one at create, false for an instance built before TLS.
+  Platform-invented default — maintenance window assigned at create when maintenance_window is unset (nightly, 02:00-03:00 Europe/Stockholm): keep-with-docs. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
 ---
 
 # frostmoln_mysql_instance (Resource)
@@ -29,7 +30,9 @@ Destroying an instance is refused while a restore FROM it to another instance is
 
 **Create-only, change refused (not replaced)** — `parameter_group_id`: the platform stores the parameter group reference but its parameter-apply is an unimplemented stub — the values never reach the running server on create or on update, so any value is refused outright at plan and apply instead of recorded as intent that is not enacted.
 
-**Observed, not enacted** — `hostname`: platform-derived at create from `name`'s DNS label, the VPC, tenant and organization; fixed for life (a rename does not move it), null on an instance built before TLS. `private_ip`: platform-assigned from the subnet at create. `public_ip`: platform-assigned where the offer exposes one. `tags_all`: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. `tls_enabled`: whether the instance serves a Frostmoln-issued certificate: set when the platform issues one at create, false for an instance built before TLS.
+**Observed, not enacted** — `hostname`: platform-derived at create from `name`'s DNS label, the VPC, tenant and organization; fixed for life (a rename does not move it), null on an instance built before TLS. `image_version`: the platform replaces the server with one on a newer platform image inside `maintenance_window`, without an apply. `private_ip`: platform-assigned from the subnet at create. `public_ip`: platform-assigned where the offer exposes one. `tags_all`: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. `tls_enabled`: whether the instance serves a Frostmoln-issued certificate: set when the platform issues one at create, false for an instance built before TLS.
+
+**Platform-invented default** — maintenance window assigned at create when `maintenance_window` is unset (`nightly`, 02:00-03:00 `Europe/Stockholm`): **keep-with-docs**. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
 
 ## Example Usage
 
@@ -56,6 +59,17 @@ resource "frostmoln_mysql_instance" "main" {
   # the provider's default_tags; changing them updates in place.
   tags = {
     env = "prod"
+  }
+
+  # When the platform may update the database, such as moving it onto a newer platform
+  # image (image_version). Omit the block for the default: nightly 02:00-03:00
+  # Europe/Stockholm. Removing it later keeps the stored window.
+  maintenance_window = {
+    mode           = "weekly"
+    weekday        = "sun"
+    start_time     = "03:00"
+    duration_hours = 4
+    time_zone      = "Europe/Stockholm"
   }
 }
 
@@ -91,6 +105,7 @@ output "mysql_verify_identity_endpoint" {
 - `backup_retention_days` (Number) Number of days to retain backups. Minimum 35 (backups are immutably object-locked for 35 days); maximum 90. Defaults to 35 server-side.
 - `backup_schedule` (String) Cron expression for the backup schedule. Defaults to "0 2 * * *" server-side.
 - `ha_enabled` (Boolean, Deprecated) Not supported for MySQL. High availability is available for PostgreSQL only; setting this to true is rejected.
+- `maintenance_window` (Attributes) When the platform may update this MySQL instance, such as replacing its server with one on a newer platform image (`image_version`). Every MySQL instance has exactly one window. `mode` is `immediate` (updates start as soon as they are due), `nightly` (every night from `start_time` for 1 hour) or `weekly` (on `weekday` from `start_time` for `duration_hours`, 1-12). Times are wall-clock times in `time_zone` (an IANA name, default `Europe/Stockholm`), and a window lasts its duration in elapsed time across a daylight-saving change. Leave the block unset to keep the stored window (the default, `nightly` 02:00-03:00 `Europe/Stockholm`, on a new MySQL instance); removing it from the configuration keeps the stored window, with no change planned. A set block names `mode` and what the mode needs: `start_time` on `nightly`; `weekday`, `start_time` and `duration_hours` on `weekly`. `time_zone` left out keeps the stored zone (`Europe/Stockholm` on a resource that has none), and a nightly `duration_hours` left out is 1; an attribute the mode does not use is null. Changing the window needs the permission to update the MySQL instance. The provider sends the window only when the planned value differs from the stored one. (see [below for nested schema](#nestedatt--maintenance_window))
 - `parameter_group_id` (String) The ID of the parameter group to reference on the instance. The platform stores the reference but never applies it — its parameter-apply endpoint is an unimplemented stub, so the group's values never reach the running server on create or on update. Setting it is refused at plan time, with the constraint and remedy in the refusal terraform prints; leave it unset until the platform ships a working apply path.
 - `require_tls` (Boolean) Whether the server accepts TLS connections only (plaintext refused). MySQL serves TLS and plaintext on the same `port`, so this changes no port; it decides whether a plaintext session is accepted. When omitted the platform default applies: TLS required once TLS for managed MySQL is available in the deployment; while it is not, the instance is created without TLS and reports false, and an explicit `true` is refused (`REQUIRE_TLS_UNAVAILABLE`). Set false only for clients that cannot do TLS. Fixed at create: changing it replaces the instance. Instances created before the setting existed report false. True with `tls_enabled` false means the instance has no usable endpoint (it is in status `error`); recreate it.
 - `tags` (Map of String) Resource tags on the instance: your own key/value metadata for search and filtering (`?tag=key=value` in the API, `--tag` in the fm CLI), stored by the platform only and never applied to the database server. Changing them updates the instance in place and does not restart or reconfigure it. At most 32 keys including the tenant's default tags, which the platform merges in at create; a key is 1-64 bytes matching `^[a-zA-Z0-9]([a-zA-Z0-9._:/-]*[a-zA-Z0-9])?$`, a value at most 256 bytes; keys beginning `frostmoln_` or `frostmoln-` (any case) are reserved. Merged with the provider's `default_tags` on every write (a key set here wins). Holds only the keys this configuration sets; the full set is in `tags_all`.
@@ -103,6 +118,7 @@ output "mysql_verify_identity_endpoint" {
 - `ha_status` (String) Availability state of the instance. Always "disabled" for MySQL, which does not support high availability.
 - `hostname` (String) The instance's internal DNS name (`<label>.db.<vpc-label>.<tenant-label>.<org-label>.fm.internal`, the label derived from the name at create), resolvable inside its VPC; its TLS certificate is issued for this name. Fixed once assigned: a rename does not move it. Null on an instance built before TLS.
 - `id` (String) The unique identifier of the MySQL instance.
+- `image_version` (String) The version of the platform image the server runs. The platform moves it onto a newer image inside `maintenance_window`, so it changes outside Terraform; null while unknown.
 - `port` (Number) The port number the MySQL instance is listening on.
 - `private_ip` (String) The private IP address of the MySQL instance.
 - `public_ip` (String) The public IP address, if assigned.
@@ -112,6 +128,18 @@ output "mysql_verify_identity_endpoint" {
 - `tenant_id` (String) The tenant ID that owns this instance.
 - `tls_enabled` (Boolean) Whether the server presents a certificate for `hostname` from the Frostmoln customer CA, so a client can connect with `ssl-mode=VERIFY_IDENTITY` (trust the bundle from the `frostmoln_ca_bundle` data source). False on an instance built before TLS: it gets no certificate retroactively; recreate it to get one.
 - `updated_at` (String) The timestamp when the instance was last updated.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Optional:
+
+- `duration_hours` (Number) Whole hours: exactly 1 on `nightly` (the default there), 1-12 on `weekly` (required there). Null on `immediate`.
+- `mode` (String) Required in the block. `immediate`, `nightly` or `weekly`.
+- `start_time` (String) `nightly` and `weekly`, and required there: the local start, `HH:MM`, 24-hour. Null on `immediate`.
+- `time_zone` (String) `nightly` and `weekly`: an IANA time zone such as `Europe/Stockholm` (the default). Null on `immediate`.
+- `weekday` (String) `weekly` only, and required there: the local day the window opens, one of `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. Null on the other modes.
+
 
 <a id="nestedblock--timeouts"></a>
 ### Nested Schema for `timeouts`

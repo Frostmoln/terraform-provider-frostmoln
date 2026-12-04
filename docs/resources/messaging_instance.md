@@ -9,7 +9,8 @@ description: |-
   Create-immutable — require_tls: the TLS requirement is fixed at create (the platform refuses a change with REQUIRE_TLS_IMMUTABLE); a change re-creates the instance, and an instance whose state predates the attribute is never replaced for it.
   Create-immutable — type: the type is chosen at create — one type's instance does not become another's in place.
   Create-immutable — subnet_id, version, vpc_id: the platform has no in-place migration for it — a change re-creates the instance.
-  Observed, not enacted — hostname: platform-derived at create from name's DNS label, the VPC, tenant and organization; fixed for life (a rename does not move it), null on an instance without a certificate. private_ip: platform-assigned from the subnet at create. public_name: platform-derived from the DNS label at create and frozen; present only while the instance has a public IP. tags_all: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. tls_enabled: whether the platform issued the instance a certificate at create; false for an instance without a certificate.
+  Observed, not enacted — hostname: platform-derived at create from name's DNS label, the VPC, tenant and organization; fixed for life (a rename does not move it), null on an instance without a certificate. image_version: the platform replaces the server with one on a newer platform image inside maintenance_window, without an apply. private_ip: platform-assigned from the subnet at create. public_name: platform-derived from the DNS label at create and frozen; present only while the instance has a public IP. tags_all: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. tls_enabled: whether the platform issued the instance a certificate at create; false for an instance without a certificate.
+  Platform-invented default — maintenance window assigned at create when maintenance_window is unset (nightly, 02:00-03:00 Europe/Stockholm): keep-with-docs. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
 ---
 
 # frostmoln_messaging_instance (Resource)
@@ -26,7 +27,9 @@ Manages a managed messaging (LavinMQ) instance in the Frostmoln platform.
 
 **Create-immutable** — `subnet_id`, `version`, `vpc_id`: the platform has no in-place migration for it — a change re-creates the instance.
 
-**Observed, not enacted** — `hostname`: platform-derived at create from `name`'s DNS label, the VPC, tenant and organization; fixed for life (a rename does not move it), null on an instance without a certificate. `private_ip`: platform-assigned from the subnet at create. `public_name`: platform-derived from the DNS label at create and frozen; present only while the instance has a public IP. `tags_all`: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. `tls_enabled`: whether the platform issued the instance a certificate at create; false for an instance without a certificate.
+**Observed, not enacted** — `hostname`: platform-derived at create from `name`'s DNS label, the VPC, tenant and organization; fixed for life (a rename does not move it), null on an instance without a certificate. `image_version`: the platform replaces the server with one on a newer platform image inside `maintenance_window`, without an apply. `private_ip`: platform-assigned from the subnet at create. `public_name`: platform-derived from the DNS label at create and frozen; present only while the instance has a public IP. `tags_all`: keys set outside Terraform — in the portal, by the fm CLI, or stamped by the platform — appear only here and are kept on every apply, never removed. `tls_enabled`: whether the platform issued the instance a certificate at create; false for an instance without a certificate.
+
+**Platform-invented default** — maintenance window assigned at create when `maintenance_window` is unset (`nightly`, 02:00-03:00 `Europe/Stockholm`): **keep-with-docs**. Every resource has exactly one, so removing the block keeps the stored window; it only changes when you set another.
 
 ## Example Usage
 
@@ -50,6 +53,17 @@ resource "frostmoln_messaging_instance" "broker" {
   # the provider's default_tags; changing them updates in place.
   tags = {
     env = "prod"
+  }
+
+  # When the platform may update the broker, such as moving it onto a newer platform
+  # image (image_version). Omit the block for the default: nightly 02:00-03:00
+  # Europe/Stockholm. Removing it later keeps the stored window.
+  maintenance_window = {
+    mode           = "weekly"
+    weekday        = "sun"
+    start_time     = "03:00"
+    duration_hours = 4
+    time_zone      = "Europe/Stockholm"
   }
 }
 
@@ -76,6 +90,7 @@ output "broker_hostname" {
 
 ### Optional
 
+- `maintenance_window` (Attributes) When the platform may update this messaging instance, such as replacing its server with one on a newer platform image (`image_version`). Every messaging instance has exactly one window. `mode` is `immediate` (updates start as soon as they are due), `nightly` (every night from `start_time` for 1 hour) or `weekly` (on `weekday` from `start_time` for `duration_hours`, 1-12). Times are wall-clock times in `time_zone` (an IANA name, default `Europe/Stockholm`), and a window lasts its duration in elapsed time across a daylight-saving change. Leave the block unset to keep the stored window (the default, `nightly` 02:00-03:00 `Europe/Stockholm`, on a new messaging instance); removing it from the configuration keeps the stored window, with no change planned. A set block names `mode` and what the mode needs: `start_time` on `nightly`; `weekday`, `start_time` and `duration_hours` on `weekly`. `time_zone` left out keeps the stored zone (`Europe/Stockholm` on a resource that has none), and a nightly `duration_hours` left out is 1; an attribute the mode does not use is null. Changing the window needs the permission to update the messaging instance. The provider sends the window only when the planned value differs from the stored one. (see [below for nested schema](#nestedatt--maintenance_window))
 - `persistence_mode` (String) The persistence mode for the messaging instance ("none" or "persistent"). Defaults to "persistent".
 - `require_tls` (Boolean) Whether the broker refuses plaintext: true serves AMQPS and HTTPS management only (`port` and `management_port` are null, the plaintext ports closed); false serves plaintext AMQP and HTTP management as well (beside TLS when `tls_enabled`). Defaults to true when omitted. Fixed at create: changing it replaces the instance. Instances created before the setting existed report false. True with `tls_enabled` false means the instance has no usable endpoint (the instance is in status `error`); recreate it.
 - `tags` (Map of String) Resource tags on the instance: your own key/value metadata for search and filtering (`?tag=key=value` in the API, `--tag` in the fm CLI), stored by the platform only and never applied to the broker. Changing them updates the instance in place and does not restart or reconfigure it. At most 32 keys including the tenant's default tags, which the platform merges in at create; a key is 1-64 bytes matching `^[a-zA-Z0-9]([a-zA-Z0-9._:/-]*[a-zA-Z0-9])?$`, a value at most 256 bytes; keys beginning `frostmoln_` or `frostmoln-` (any case) are reserved. Merged with the provider's `default_tags` on every write (a key set here wins). Holds only the keys this configuration sets; the full set is in `tags_all`.
@@ -89,6 +104,7 @@ output "broker_hostname" {
 - `created_at` (String) The timestamp when the instance was created.
 - `hostname` (String) The instance's internal DNS name (`<label>.mq.<vpc-label>.<tenant-label>.<org-label>.fm.internal`, the label being the name at create lowercased, every run of characters other than `a-z0-9` turned into one `-`, `-` trimmed at both ends and cut to 63 characters), resolvable inside its VPC; its TLS certificate is issued for this name. Fixed once assigned: a rename does not move it. Null on an instance without a certificate (it gets none retroactively; recreate it to get one).
 - `id` (String) The unique identifier of the messaging instance.
+- `image_version` (String) The version of the platform image the server runs. The platform moves it onto a newer image inside `maintenance_window`, so it changes outside Terraform; null while unknown.
 - `management_port` (Number) The plaintext HTTP management/API port. Null when `require_tls` is true (the broker serves HTTPS management only).
 - `port` (Number) The plaintext AMQP port. Null when `require_tls` is true (the broker refuses plaintext; connect with AMQPS on `amqps_port`).
 - `private_ip` (String) The private IP address of the messaging instance.
@@ -98,6 +114,18 @@ output "broker_hostname" {
 - `tags_all` (Map of String) Every tag the platform holds on this resource: the provider's `default_tags`, this resource's own `tags` (which win on a shared key), and any key set outside Terraform — in the portal, by the fm CLI, or stamped by the platform. Keys set outside Terraform appear only here and are kept on every apply, never removed.
 - `tls_enabled` (Boolean) Whether the instance serves TLS: AMQPS on `amqps_port` and HTTPS management, with a certificate for `hostname` from the Frostmoln customer CA (see the `frostmoln_ca_bundle` data source). Plaintext AMQP and HTTP management are served beside it only when `require_tls` is false. False on an instance without a certificate.
 - `updated_at` (String) The timestamp when the instance was last updated.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Optional:
+
+- `duration_hours` (Number) Whole hours: exactly 1 on `nightly` (the default there), 1-12 on `weekly` (required there). Null on `immediate`.
+- `mode` (String) Required in the block. `immediate`, `nightly` or `weekly`.
+- `start_time` (String) `nightly` and `weekly`, and required there: the local start, `HH:MM`, 24-hour. Null on `immediate`.
+- `time_zone` (String) `nightly` and `weekly`: an IANA time zone such as `Europe/Stockholm` (the default). Null on `immediate`.
+- `weekday` (String) `weekly` only, and required there: the local day the window opens, one of `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. Null on the other modes.
+
 
 <a id="nestedblock--timeouts"></a>
 ### Nested Schema for `timeouts`

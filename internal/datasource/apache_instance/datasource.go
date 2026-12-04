@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/planmod"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 )
@@ -53,6 +54,9 @@ type apacheInstanceModel struct {
 	Tags            types.Map    `tfsdk:"tags"`
 	TenantID        types.String `tfsdk:"tenant_id"`
 	SecurityGroupID types.String `tfsdk:"security_group_id"`
+	// MaintenanceWindow is when the platform may update the Apache instance (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
+	ImageVersion      types.String      `tfsdk:"image_version"`
 }
 
 // apiWebserverInstance is the API representation of a managed webserver instance.
@@ -87,7 +91,9 @@ type apiWebserverInstance struct {
 	TenantID string            `json:"tenantId,omitempty"`
 	// Platform-managed SG built by the create saga and attached to the instance
 	// port; read-only to the customer (network refuses customer-plane writes).
-	SecurityGroupID string `json:"securityGroupId,omitempty"`
+	SecurityGroupID   string              `json:"securityGroupId,omitempty"`
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
+	ImageVersion      string              `json:"imageVersion,omitempty"`
 }
 
 func (d *apacheInstanceDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
@@ -98,6 +104,8 @@ func (d *apacheInstanceDataSource) Schema(_ context.Context, _ datasource.Schema
 	resp.Schema = schema.Schema{
 		Description: "Look up a managed Apache webserver instance by ID.",
 		Attributes: map[string]schema.Attribute{
+			maintwindow.Attribute: maintwindow.DataSourceAttribute("Apache instance"),
+			"image_version":       maintwindow.ImageVersionDataSourceAttribute(),
 			"id": schema.StringAttribute{
 				Description: "The unique identifier of the Apache instance.",
 				Required:    true,
@@ -294,6 +302,8 @@ func (d *apacheInstanceDataSource) Read(ctx context.Context, req datasource.Read
 	// The platform's reserved namespace is filtered as on the resource read-back,
 	// so `tags` means the same thing on every surface.
 	state.Tags = tftags.OfferTagsValue(inst.Tags)
+	state.MaintenanceWindow = maintwindow.FromAPI(inst.MaintenanceWindow)
+	state.ImageVersion = maintwindow.ImageVersionValue(inst.ImageVersion)
 	if inst.UpdatedAt != "" {
 		state.UpdatedAt = types.StringValue(inst.UpdatedAt)
 	} else {

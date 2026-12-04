@@ -25,6 +25,14 @@ resource "frostmoln_redis_instance" "cache" {
   tags = {
     env = "prod"
   }
+
+  # When the platform may update the cache, such as moving it onto a newer platform
+  # image (image_version). Omit the block for the default: nightly 02:00-03:00
+  # Europe/Stockholm. Removing it later keeps the stored window.
+  maintenance_window = {
+    mode       = "nightly"
+    start_time = "01:00"
+  }
 }
 
 # With TLS: rediss:// on the hostname, verified against the bundle from the

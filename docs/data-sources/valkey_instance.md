@@ -50,6 +50,8 @@ output "valkey_tls" {
 - `eviction_policy` (String) The eviction policy of the Valkey instance.
 - `flavor_id` (String) The flavor/size of the Valkey instance.
 - `hostname` (String) The instance's internal DNS name (`<label>.cache.<vpc-label>.<tenant-label>.<org-label>.fm.internal`), resolvable inside its VPC; its TLS certificate is issued for this name. Null on an instance built before TLS.
+- `image_version` (String) The version of the platform image the server runs. The platform moves it onto a newer image inside `maintenance_window`, so it changes outside Terraform; null while unknown.
+- `maintenance_window` (Attributes) When the platform may update this Valkey instance: `mode` (`immediate`, `nightly`, `weekly`), `weekday` (weekly only), `start_time` (`HH:MM`), `duration_hours` and `time_zone`; the keys the mode does not use are null. (see [below for nested schema](#nestedatt--maintenance_window))
 - `name` (String) The name of the Valkey instance.
 - `persistence_mode` (String) The persistence mode of the Valkey instance.
 - `port` (Number) The plaintext port (6379). Null when `require_tls` is true (the plaintext port is closed; connect with TLS on `tls_port`).
@@ -63,3 +65,14 @@ output "valkey_tls" {
 - `updated_at` (String) The timestamp when the instance was last updated.
 - `version` (String) The Valkey version.
 - `vpc_id` (String) The VPC ID where the Valkey instance is deployed.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Read-Only:
+
+- `duration_hours` (Number) The window's length in hours; null on `immediate`.
+- `mode` (String) `immediate`, `nightly` or `weekly`.
+- `start_time` (String) The local start, `HH:MM`; null on `immediate`.
+- `time_zone` (String) The IANA time zone; null on `immediate`.
+- `weekday` (String) The day a weekly window opens; null otherwise.

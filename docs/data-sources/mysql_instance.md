@@ -71,6 +71,8 @@ output "orders_tls" {
 - `ha_enabled` (Boolean) Whether high availability is enabled.
 - `ha_status` (String) The high-availability status, null when HA is not enabled.
 - `hostname` (String) The instance's internal DNS name (`<label>.db.<vpc-label>.<tenant-label>.<org-label>.fm.internal`), resolvable inside its VPC; its TLS certificate is issued for this name. Fixed once assigned. Null on an instance built before TLS.
+- `image_version` (String) The version of the platform image the server runs. The platform moves it onto a newer image inside `maintenance_window`, so it changes outside Terraform; null while unknown.
+- `maintenance_window` (Attributes) When the platform may update this MySQL instance: `mode` (`immediate`, `nightly`, `weekly`), `weekday` (weekly only), `start_time` (`HH:MM`), `duration_hours` and `time_zone`; the keys the mode does not use are null. (see [below for nested schema](#nestedatt--maintenance_window))
 - `parameter_group_id` (String) The parameter group attached to the instance, null when the instance runs on server defaults.
 - `port` (Number) The port the instance listens on.
 - `private_ip` (String) The private IP address of the instance. Compose the connection address with `port` — the platform serves no composed endpoint attribute.
@@ -88,3 +90,14 @@ output "orders_tls" {
 - `updated_at` (String) The timestamp when the instance was last updated, null when the platform has not recorded one.
 - `version` (String) The MySQL version (the wire's typeVersion).
 - `vpc_id` (String) The VPC ID where the instance is deployed.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Read-Only:
+
+- `duration_hours` (Number) The window's length in hours; null on `immediate`.
+- `mode` (String) `immediate`, `nightly` or `weekly`.
+- `start_time` (String) The local start, `HH:MM`; null on `immediate`.
+- `time_zone` (String) The IANA time zone; null on `immediate`.
+- `weekday` (String) The day a weekly window opens; null otherwise.

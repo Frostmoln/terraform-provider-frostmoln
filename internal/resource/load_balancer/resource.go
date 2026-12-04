@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -18,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/orphan"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/schemadoc"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/scopedecl"
@@ -206,6 +208,10 @@ func (r *loadBalancerResource) Schema(_ context.Context, _ resource.SchemaReques
 				},
 			},
 			"tags_all": tftags.TagsAllAttribute(),
+			maintwindow.Attribute: maintwindow.ResourceAttribute("load balancer",
+				"l7 only: an l4 load balancer has no window (null), and setting the block on one is refused at plan time. "+
+					"A new l7 load balancer is created with the default window; a configured one is set right after the create "+
+					"completes, in a write of its own. The load-balancer API reports no image version."),
 			"vip_port_id": schema.StringAttribute{
 				Description: "The port ID backing the load balancer VIP.",
 				Computed:    true,
@@ -386,10 +392,44 @@ func (r *loadBalancerResource) Create(ctx context.Context, req resource.CreateRe
 		return
 	}
 
+	planned := plan.MaintenanceWindow
 	plan.fromAPI(ctx, lb, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
+
+	// The create path carries no window (the platform builds every load balancer on the
+	// default one), so a configured window is set now, on the load balancer the create
+	// built. State is written first: the load balancer exists whatever this write does.
+	if !maintwindow.Matches(planned, plan.MaintenanceWindow) {
+		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		// 🔴 A failure here must not be an error: a create that ends in error with state
+		// set TAINTS the load balancer, and the next apply would destroy it and build a
+		// new one (new addresses) to retry a window. It is a warning, and state keeps the
+		// PLANNED window (Settle below, Terraform refuses anything else) until the next
+		// refresh reads the real one; the plan after it shows the window change again.
+		var windowDiags diag.Diagnostics
+		if maintwindow.Apply(ctx, r.client, r.client.TenantPath("/load-balancers/"+lbID), false,
+			planned, plan.MaintenanceWindow, "load balancer", &windowDiags) {
+			for _, d := range windowDiags.Errors() {
+				resp.Diagnostics.AddAttributeWarning(path.Root(maintwindow.Attribute), d.Summary(), d.Detail()+
+					"\n\nThe load balancer was created and keeps the default window. State records the configured "+
+					"window until the next refresh, whose plan shows the change again.")
+			}
+		} else if lb, err = r.getLoadBalancer(ctx, lbID); err != nil {
+			resp.Diagnostics.AddWarning("Failed to Read Load Balancer After Setting Its Maintenance Window",
+				err.Error()+"\n\nThe next refresh reads it.")
+		} else {
+			plan.fromAPI(ctx, lb, &resp.Diagnostics)
+			if resp.Diagnostics.HasError() {
+				return
+			}
+		}
+	}
+	plan.MaintenanceWindow = maintwindow.Settle(planned, plan.MaintenanceWindow)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -475,6 +515,7 @@ func (r *loadBalancerResource) Update(ctx context.Context, req resource.UpdateRe
 	id := state.ID.ValueString()
 	defaults := r.client.DefaultTags()
 	updateReq := plan.toUpdateRequest()
+	updateReq.MaintenanceWindow = maintwindow.ToSend(plan.MaintenanceWindow, state.MaintenanceWindow)
 	current, err := r.currentTags(ctx, r.client.TenantPath(fmt.Sprintf("/load-balancers/%s", id)))
 	if err != nil {
 		resp.Diagnostics.AddError("Failed to Read Current Tags", tftags.CurrentTagsReadFailed+err.Error())
@@ -491,7 +532,9 @@ func (r *loadBalancerResource) Update(ctx context.Context, req resource.UpdateRe
 	// LB-level update uses PUT (the network handler registers PUT /:lb_id).
 	apiResp, err := r.client.Put(ctx, r.client.TenantPath(fmt.Sprintf("/load-balancers/%s", id)), updateReq)
 	if err != nil {
-		resp.Diagnostics.AddError("Failed to Update Load Balancer", err.Error())
+		if !maintwindow.AddRefusal(&resp.Diagnostics, err, "load balancer", maintwindow.UpdateRefused) {
+			resp.Diagnostics.AddError("Failed to Update Load Balancer", err.Error())
+		}
 		return
 	}
 	tftags.RecordDefaults(ctx, resp.Private, defaults, &resp.Diagnostics)
@@ -506,6 +549,7 @@ func (r *loadBalancerResource) Update(ctx context.Context, req resource.UpdateRe
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	maintwindow.SettleFromPlan(ctx, req.Plan, &plan.MaintenanceWindow, nil, &resp.Diagnostics)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -569,6 +613,40 @@ func (r *loadBalancerResource) getLoadBalancer(ctx context.Context, id string) (
 // platform's tag set, including a change to the provider's default_tags.
 func (r *loadBalancerResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	tftags.PlanTagsAll(ctx, r.client.DefaultTags(), req, resp)
+	if l4, configured := l4MaintenanceWindow(ctx, req, resp); l4 {
+		if !configured {
+			resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root(maintwindow.Attribute), maintwindow.NullValue())...)
+		} else if req.State.Raw.IsNull() {
+			resp.Diagnostics.AddAttributeError(path.Root(maintwindow.Attribute), l4WindowTitle, l4WindowDetail)
+		} else {
+			// An existing l4 load balancer: an error here would also block its destroy. The
+			// platform refuses the update (400 LB_L4_MAINTENANCE_WINDOW_UNSUPPORTED).
+			resp.Diagnostics.AddAttributeWarning(path.Root(maintwindow.Attribute), l4WindowTitle, l4WindowDetail+
+				" The apply will fail.")
+		}
+	}
+}
+
+const (
+	l4WindowTitle  = "An l4 Load Balancer Has No Maintenance Window"
+	l4WindowDetail = "maintenance_window is for an l7 load balancer only; remove the block or use type = \"l7\"."
+)
+
+// l4MaintenanceWindow reports whether the plan is for an l4 load balancer, which has no
+// window, and whether the configuration sets the block anyway. An unset block on l4
+// plans null rather than unknown.
+func l4MaintenanceWindow(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) (l4, configured bool) {
+	if req.Plan.Raw.IsNull() {
+		return false, false
+	}
+	var lbType types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("type"), &lbType)...)
+	if lbType.ValueString() != "l4" {
+		return false, false
+	}
+	var cfg maintwindow.Value
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root(maintwindow.Attribute), &cfg)...)
+	return true, !cfg.IsNull()
 }
 
 // currentTags reads the tags the platform holds right now, at memberPath. An update

@@ -8,6 +8,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/tftags"
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/timeouts"
 )
@@ -46,6 +47,10 @@ type GatewayModel struct {
 	// Timeouts carries the customer-tunable wait budgets; a nil pointer is an
 	// absent block, which resolves to the resource's hardcoded defaults.
 	Timeouts *timeouts.Model `tfsdk:"timeouts"`
+	// MaintenanceWindow is when the platform may update the gateway, ImageVersion the
+	// platform image its appliance runs (internal/maintwindow).
+	MaintenanceWindow maintwindow.Value `tfsdk:"maintenance_window"`
+	ImageVersion      types.String      `tfsdk:"image_version"`
 }
 
 // apiGateway is the API representation of an Application Gateway.
@@ -83,6 +88,10 @@ type apiGateway struct {
 
 	// Tags are the gateway's customer resource tags ({} when untagged).
 	Tags map[string]string `json:"tags"`
+	// MaintenanceWindow is the stored window (all five keys); ImageVersion the platform
+	// image the appliance runs, empty while unknown.
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
+	ImageVersion      string              `json:"imageVersion,omitempty"`
 }
 
 // apiCreateGatewayRequest is the API create body.
@@ -96,6 +105,8 @@ type apiCreateGatewayRequest struct {
 	// Tags is default_tags ∪ tags (tftags.ForCreate), omitted when empty; the API
 	// merges the tenant's default tags in.
 	Tags map[string]string `json:"tags,omitempty"`
+	// MaintenanceWindow is sent only when the configuration sets the block.
+	MaintenanceWindow *maintwindow.Window `json:"maintenanceWindow,omitempty"`
 }
 
 // apiUpdateGatewayRequest is the API PATCH body (partial: an omitted field is
@@ -121,6 +132,8 @@ type apiCreateGatewayResponse struct {
 
 // fromAPI copies the API representation into Terraform state.
 func (m *GatewayModel) fromAPI(g *apiGateway) {
+	m.MaintenanceWindow = maintwindow.FromAPI(g.MaintenanceWindow)
+	m.ImageVersion = maintwindow.ImageVersionValue(g.ImageVersion)
 	m.ID = types.StringValue(g.ID)
 	m.Name = types.StringValue(g.Name)
 	m.FlavorID = types.StringValue(g.FlavorID)

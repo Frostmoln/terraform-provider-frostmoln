@@ -60,6 +60,8 @@ output "messaging_plaintext_amqp_port" {
 - `created_at` (String) The timestamp when the instance was created.
 - `flavor_id` (String) The flavor/size of the messaging instance.
 - `hostname` (String) The instance's internal DNS name (`<label>.mq.<vpc-label>.<tenant-label>.<org-label>.fm.internal`, the label being the name at create lowercased, every run of characters other than `a-z0-9` turned into one `-`, `-` trimmed at both ends and cut to 63 characters), resolvable inside its VPC; its TLS certificate is issued for this name. Fixed once assigned: a rename does not move it. Null on an instance without a certificate (it gets none retroactively; recreate it to get one).
+- `image_version` (String) The version of the platform image the server runs. The platform moves it onto a newer image inside `maintenance_window`, so it changes outside Terraform; null while unknown.
+- `maintenance_window` (Attributes) When the platform may update this messaging instance: `mode` (`immediate`, `nightly`, `weekly`), `weekday` (weekly only), `start_time` (`HH:MM`), `duration_hours` and `time_zone`; the keys the mode does not use are null. (see [below for nested schema](#nestedatt--maintenance_window))
 - `management_port` (Number) The plaintext HTTP management/API port. Null when `require_tls` is true (the broker serves HTTPS management only).
 - `name` (String) The name of the messaging instance.
 - `persistence_mode` (String) The persistence mode of the messaging instance.
@@ -75,3 +77,14 @@ output "messaging_plaintext_amqp_port" {
 - `updated_at` (String) The timestamp when the instance was last updated.
 - `version` (String) The version.
 - `vpc_id` (String) The VPC ID where the messaging instance is deployed.
+
+<a id="nestedatt--maintenance_window"></a>
+### Nested Schema for `maintenance_window`
+
+Read-Only:
+
+- `duration_hours` (Number) The window's length in hours; null on `immediate`.
+- `mode` (String) `immediate`, `nightly` or `weekly`.
+- `start_time` (String) The local start, `HH:MM`; null on `immediate`.
+- `time_zone` (String) The IANA time zone; null on `immediate`.
+- `weekday` (String) The day a weekly window opens; null otherwise.

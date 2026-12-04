@@ -23,6 +23,14 @@ resource "frostmoln_load_balancer" "web" {
   tags = {
     environment = "production"
   }
+
+  # When the platform may update the load balancer (l7 only), such as moving it onto a newer platform
+  # image (image_version). Omit the block for the default: nightly 02:00-03:00
+  # Europe/Stockholm. Removing it later keeps the stored window.
+  maintenance_window = {
+    mode       = "nightly"
+    start_time = "01:00"
+  }
 }
 
 # A PUBLIC load balancer: attach a pre-allocated, unassociated public IP to

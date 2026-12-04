@@ -19,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
 	"go.frostmoln.internal/terraform-provider-frostmoln/internal/client"
+	"go.frostmoln.internal/terraform-provider-frostmoln/internal/maintwindow"
 )
 
 // --- schema, metadata, configure ---
@@ -185,6 +186,7 @@ func readWith(t *testing.T, serverURL string, id, name, vpcID *string) readResul
 		"provisioning_status": tftypes.NewValue(tftypes.String, nil),
 		"operating_status":    tftypes.NewValue(tftypes.String, nil),
 		"created_at":          tftypes.NewValue(tftypes.String, nil),
+		"maintenance_window":  tftypes.NewValue(maintwindow.TerraformType(), nil),
 		"updated_at":          tftypes.NewValue(tftypes.String, nil),
 		"tenant_id":           tftypes.NewValue(tftypes.String, nil),
 	})

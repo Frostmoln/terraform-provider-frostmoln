@@ -162,6 +162,7 @@ func planValue(t *testing.T, schemaResp resource.SchemaResponse, ctx context.Con
 		"created_at":          tftypes.NewValue(tftypes.String, tftypes.UnknownValue),
 		"updated_at":          tftypes.NewValue(tftypes.String, tftypes.UnknownValue),
 		"timeouts":            tftypes.NewValue(tfType.(tftypes.Object).AttributeTypes["timeouts"], nil),
+		"maintenance_window":  tftypes.NewValue(tfType.(tftypes.Object).AttributeTypes["maintenance_window"], tftypes.UnknownValue),
 	})
 }
 
@@ -191,6 +192,7 @@ func schemeConfigValue(t *testing.T, schemaResp resource.SchemaResponse, ctx con
 		"created_at":          tftypes.NewValue(tftypes.String, nil),
 		"updated_at":          tftypes.NewValue(tftypes.String, nil),
 		"timeouts":            tftypes.NewValue(tfType.(tftypes.Object).AttributeTypes["timeouts"], nil),
+		"maintenance_window":  tftypes.NewValue(tfType.(tftypes.Object).AttributeTypes["maintenance_window"], nil),
 	})
 }
 
@@ -443,6 +445,7 @@ func TestLoadBalancerDeleteAsyncOperationPoll(t *testing.T) {
 		"created_at":          tftypes.NewValue(tftypes.String, "2025-01-01T00:00:00Z"),
 		"updated_at":          tftypes.NewValue(tftypes.String, nil),
 		"timeouts":            tftypes.NewValue(tfType.(tftypes.Object).AttributeTypes["timeouts"], nil),
+		"maintenance_window":  tftypes.NewValue(tfType.(tftypes.Object).AttributeTypes["maintenance_window"], nil),
 	})
 
 	deleteReq := resource.DeleteRequest{State: tfsdk.State{Schema: schemaResp.Schema, Raw: stateVal}}

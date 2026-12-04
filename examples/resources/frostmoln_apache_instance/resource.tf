@@ -34,6 +34,14 @@ resource "frostmoln_apache_instance" "site" {
   tags = {
     env = "prod"
   }
+
+  # When the platform may update the web server, such as moving it onto a newer platform
+  # image (image_version). Omit the block for the default: nightly 02:00-03:00
+  # Europe/Stockholm. Removing it later keeps the stored window.
+  maintenance_window = {
+    mode       = "nightly"
+    start_time = "01:00"
+  }
 }
 
 output "apache_site_public_ip" {
