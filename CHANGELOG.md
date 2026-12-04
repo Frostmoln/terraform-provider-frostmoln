@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.108.0] - 2026-12-04
+
+### 🚀 Features
+
+- Maintenance_window and image_version on the managed offers (#963)
+
+### 🐛 Bug Fixes
+
+- *(deps)* Update module go.frostmoln.internal/oidc to v0.3.64 (#949)
+- *(deps)* Update module go.frostmoln.internal/oidc to v0.3.65 (#953)
+- *(deps)* Update module go.frostmoln.internal/oidc to v0.3.66 (#957)
+- *(deps)* Update module go.frostmoln.internal/oidc to v0.3.67 (#961)
+
+### ⚙️ Miscellaneous Tasks
+
+- *(deps)* Update dependency frostmoln/workflows to v0.21.0 (#947)
+- *(deps)* Update dependency frostmoln/workflows to v0.22.0 (#950)
+- *(deps)* Update dependency frostmoln/workflows to v0.22.1 (#955)
+- *(deps)* Update dependency frostmoln/workflows to v0.23.0 (#959)
+
 ## [0.107.4] - 2026-12-02
 
 ### 🐛 Bug Fixes
